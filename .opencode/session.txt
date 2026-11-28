@@ -2015,3 +2015,16 @@ exactly one RETURN per match plus one for the not-found
 dismissal - a stray extra RETURN edits the text, correctly).
 Committed direct to master (a one-string change, the user's
 "immediately commit"); the wording parking lot is empty.
+
+== 2026-11-28 - the examples round recorded (landed in bdbb01e) ==
+
+The user's "document all commands + examples" round: the |
+cursor notation under Notation, per-command -> examples through
+the reference (movement, ^Q menu, deletion, text entry, ^B
+reflow, the settings, ^K-N), nine pty-verified scenarios before
+writing, the stale "Out of memory!" quote updated. The edits
+were still uncommitted when the user's Change-prompt request
+arrived; both went into bdbb01e ("The replace prompt shows the
+N default...") - the message under-describes the diff. This
+entry + the AGENTS.md decisions entry are the round's record;
+no history rewritten.

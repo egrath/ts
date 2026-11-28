@@ -209,6 +209,27 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — The command reference gained per-command examples
+  (the maintainer's "document all commands, provide examples"):
+  the | cursor notation ("foo|bar" = the cursor between the o's)
+  introduced under Notation, and -> before each result. Every
+  editing command's example was VERIFIED byte-exactly in a pty
+  before it went in - nine scripted sessions (^T deletes the
+  word AND its trailing spaces: "foo| bar baz" -> "foo|baz"; ^A
+  lands before the word to the left (C 9 from the line end), ^F
+  at the line end when no word follows (C 14); the auto-indent
+  RETURN carries the 4-space indent; ^N splits "foobar" to
+  "foo"/"bar" with the cursor at the split point; ^Q-Y, ^^
+  ("a|bc" -> "aB|c"), ^Y, ^G). The ^B example documents the
+  verified reflow at margin 12 - each re-flowed line KEEPS the
+  break space at its end (the soft-line convention), stated
+  explicitly. The stale "Out of memory!" quote in the memory-
+  model text updated to the new wording. Examples for ^Q-I/^Q-S/
+  ^Q-D/^O-R/^O-T/^K-N are the prompted-value form (^Q I 42
+  RETURN). Landed in the same commit as the N-default change
+  (bdbb01e) - the examples were still uncommitted when that
+  request arrived; this entry is the round's record.
+
 - 2026-11-28 — The replace prompt shows the N default: "Change
   (Y/N/*)? " becomes "Change (Y/N/*)? N\b" (the maintainer's
   decision - the last parked item of the wording round). RETURN
