@@ -23,6 +23,9 @@ Notation
         The arrow, page and insert keys work wherever their control
         equivalent is listed. ESC may replace ^K.
 
+The examples use | for the cursor: "foo|bar" is the cursor sitting
+between the two o's. -> introduces the result of a command.
+
 General
 -------
 Any key clears a warning shown at the right edge; RETURN or SPACE
@@ -33,10 +36,13 @@ Cursor movement
 ---------------
 ^E or Up        Cursor up one line
 ^X or Down      Cursor down one line
-^S or Left      Cursor left one character
-^D or Right     Cursor right one character
-^A              Word left
-^F              Word right
+^S or Left      Cursor left one character: "foo|bar" -> "fo|obar"
+^D or Right     Cursor right one character: "foo|bar" -> "foob|ar"
+^A              Word left: the cursor to the first letter of the
+                word to the left - "one two three|" -> "one two |three"
+^F              Word right: the cursor to the start of the next word,
+                the line end when there is none - "one two |three" ->
+                "one two three|"
 
 On terminals whose arrow keys send control characters (e.g. adm3a:
 ^H/^J/^K/^L), those keys act as the WordStar commands listed in this
@@ -55,12 +61,14 @@ short lines are handled automatically.
 
 Quick menu (^Q)
 ---------------
-^Q S or HOME   Cursor to the start of the line
-^Q D or END    Cursor to the end of the line
+^Q S or HOME   Cursor to the start of the line: "foo|bar" -> "|foobar"
+^Q D or END    Cursor to the end of the line: "foo|bar" -> "foobar|"
 ^Q R or PgUp   Cursor to the start of the file (line 1, column 1)
 ^Q C or PgDn   Cursor to the end of the file (last line, last column)
-^Q I           Go to a line number (prompted); cursor to column 1
-^Q Y           Delete to the end of the line
+^Q I           Go to a line number (prompted); cursor to column 1.
+               Example: ^Q I  42 RETURN  puts the cursor on line 42
+^Q Y           Delete to the end of the line: "hello| world" ->
+               "hello|"
 ^Q V           Insert mode on/off (the status line shows INS/OVR)
 ^Q P           Paste mode on/off (the status line shows INDENT/PASTE):
                the auto-indent is off, for pasting preformatted text
@@ -68,17 +76,23 @@ Quick menu (^Q)
 Deletion and undo
 -----------------
 Backspace or Del
-                Delete the character to the LEFT of the cursor
-^G              Delete the character UNDER the cursor. The [EOF]
-                marker can never be deleted. ^G on the newline before
-                the marker joins the last line with the marker line -
-                the file then ends without a newline (the same as
-                typing text without a trailing RETURN)
-^T              Delete the word to the right (stops at punctuation).
-                The newline is never deleted: a word at the end of
-                the line leaves the line empty, and ^T on an empty
-                line deletes the newline itself
-^Y              Delete the whole line the cursor is on
+                Delete the character to the LEFT of the cursor:
+                "foo|bar" -> "fo|bar"
+^G              Delete the character UNDER the cursor: "foo|bar" ->
+                "foo|ar". The [EOF] marker can never be deleted. ^G
+                on the newline before the marker joins the last line
+                with the marker line - the file then ends without a
+                newline (the same as typing text without a trailing
+                RETURN)
+^T              Delete the word to the right - the word AND its
+                trailing spaces: "foo| bar baz" -> "foo|baz".
+                Stops at punctuation. The newline is never deleted:
+                a word at the end of the line leaves the line empty
+                ("foo |bar" -> "foo |"), and ^T on an empty line
+                deletes the newline itself
+^Y              Delete the whole line the cursor is on: with the
+                cursor on the "one" line of the two-line buffer
+                "one" RETURN "two", the result is just "two"
 ^U              Undo: restore the last deleted text. Repeat to go
                 further back. Deleted text is only forgotten when
                 memory ran out AND you answered Y to "delete anyway"
@@ -92,22 +106,27 @@ RETURN          Newline. Auto-indent: the new line starts at the same
                 carried over (byte-exact); inside the indentation, the
                 remainder is not duplicated. Paste mode (^Q-P) turns
                 the auto-indent off, so pasted preformatted text keeps
-                its own indentation
+                its own indentation. Example: "    foo|" RETURN gives
+                    foo
+                    |bar   (the 4-space indent carried over)
 ^N              Line break at the cursor: the text after the cursor
                 moves to a new line, auto-indented like with RETURN;
                 the cursor stays at the split point (the end of the
-                line above)
+                line above). Example: "foo|bar" ->
+                    foo|
+                    bar
 TAB             Tab; expands to spaces on screen, stored as one TAB.
                 With a right margin set and the cursor at or left of
                 it, TAB jumps only to tab stops strictly before the
                 margin (at the last such stop, TAB does nothing) - a
                 TAB press never lands past the margin; past the
-                margin tabs behave normally
+                margin tabs behave normally. Example (tab width 5):
+                a TAB pressed at column 2 lands at column 6
 ^P              Enter the NEXT key as a literal control code
                 Example: ^P M puts a real carriage return (0x0D)
                 into the text. ^@ (NUL) cannot be entered
 ^^              Invert the case of the character under the cursor
-                and advance (Ctrl-^)
+                and advance (Ctrl-^): "a|bc" -> "aB|c"
 
 Find and replace
 ----------------
@@ -115,7 +134,8 @@ Find and replace
                 after the cursor. Case-independent
 ^Q A            Change: like ^Q F, then asks "Change to:". At each
                 match: Y = change, N = skip, * = change all the
-                rest, ^U = abort
+                rest, ^U = abort. RETURN = skip (the displayed N
+                default): a session of bare RETURNs changes nothing
 ^L              Repeat the last find or replace
 
 Example - change every "foo" to "bar":
@@ -133,6 +153,17 @@ Reformatting and margins
                 at; does nothing when margin release is on. Without
                 a margin it beeps "error: need right-margin" (press any
                 key to continue)
+
+Example - with margin 12, one long line and ^B:
+        the quick brown fox jumps over the lazy dog
+becomes
+        the quick
+        brown fox
+        jumps over
+        the lazy
+        dog
+(each re-flowed line keeps the break space at its end - that is
+how a line ^B has re-flowed is marked in the text)
 
 Right margin (RM):
 - No margin is set by default: long lines are never wrapped - right
@@ -167,7 +198,8 @@ Files
         is none yet)
 ^K D    Save, then load another file
 ^K L    Load another file without saving (asks when modified)
-^K N    Set or change the file name
+^K N    Set or change the file name. Example: ^K N  report.txt
+        RETURN  - the status line shows the new name at once
 ^K X    Save and exit
 ^K Q    Quit WITHOUT saving (asks when modified)
         Saving to a name you TYPED (at the save prompt, or set with
@@ -191,16 +223,17 @@ Settings and screen
         @letter; also shows the hard-CR "<" flag at the line end)
 ^O X    Margin release toggle (MR): typing ignores the margin, ^B
         refuses to reformat
-^O R    Set the right margin (0 = none - see above)
-^O T    Set the hard TAB width (2..32)
+^O R    Set the right margin (0 = none - see above).
+        Example: ^O R  60 RETURN  wraps typed text at column 60
+^O T    Set the hard TAB width (2..32). Example: ^O T  8 RETURN
 ^O L    Repaint the screen
 ^K I    Info screen: version, file, cursor, memory usage, terminal,
         right margin, tab width
 
 Memory model: the working buffer is fixed for the session - a new
 file holds about 99,970 bytes, a loaded file its size plus 100,000.
-When the free space is used up, insertions are refused with "Out of
-memory!" (nothing is corrupted). Save and load the file again
+When the free space is used up, insertions are refused with "error:
+out of memory" (nothing is corrupted). Save and load the file again
 (^K S, ^K L) to continue with fresh space: the buffer is then sized
 to the file on disk plus 100,000. ^K R must fit the existing free
 space. Saving is safe against disk-full: the text goes to a

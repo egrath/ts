@@ -209,6 +209,18 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — The replace prompt shows the N default: "Change
+  (Y/N/*)? " becomes "Change (Y/N/*)? N\b" (the maintainer's
+  decision - the last parked item of the wording round). RETURN
+  was ALREADY grouped with 'N' in replace()'s switch - the N\b
+  only DISPLAYS it, like the other Y/N prompts' N\b trick; the
+  status line is wiped by status_line() right after the key, so
+  the backspace's cursor position is decorative there. A session
+  of bare RETURNs changes nothing. Verified: the prompt display
+  (vt.py line 1) + the RETURN-skip-all round-trip byte-exact
+  (a two-"foo" file, both matches skipped, 9 bytes unchanged),
+  smoke 7/7. The wording parking lot is empty.
+
 - 2026-11-28 — The help/info prompts pinned to one row, and the
   strike-any-key wording retired: the "Strike any key: "/"Strike a
   MENU KEY or RETURN: " prompts were placed IMPLICITLY (wp1 prints
@@ -910,12 +922,6 @@ cursor clamps at the marker start and nothing can be written behind it.
   guards it (screen-stream check — the saved file alone hid the bug).
 
 ## Known issues / notes (not yet fixed)
-
-- **Message wording**: standardized 2026-11-28 (the decisions-log
-  entry above). Every message ends with a trailing space; the full
-  message inventory is in the session log. Remaining parked item:
-  the "Change (Y/N/*)?" replace prompt shows no default (every
-  other Y/N prompt displays its N default via the N\b trick).
 
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see

@@ -561,7 +561,9 @@ int find (void)
  *     (rptr) and repkey.
  * notes:
  *     repkey = '*' skips all further prompts (the ^L global replace).
- *     'N'/RETURN just skips past this instance.
+ *     'N'/RETURN just skips past this instance - RETURN is the
+ *     displayed N default, so a session of bare RETURNs changes
+ *     nothing.
  * ####################################################################### */
 int replace (void)
 {
@@ -578,7 +580,7 @@ int replace (void)
 	if (repkey != '*')
 	{
 		wattron (statuswin, A_BOLD);
-		status (0, "Change (Y/N/*)? ", NULL, NULL);
+		status (0, "Change (Y/N/*)? N\b", NULL, NULL);
 		stat_print (COLS - 12, "^U to abort", NULL, NULL);
 		wattroff (statuswin, A_BOLD);
 		disp_mode = dpages;

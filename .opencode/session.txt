@@ -2001,3 +2001,17 @@ warning: prefixes) and the help/info prompts pinned to row 11
 ("Press any key" / "Press a MENU key for additional help or
 RETURN"). The wordproc feature stays forgotten; the wording
 parking lot holds only the "Change (Y/N/*)?" default display.
+
+== 2026-11-28 - the replace prompt's N default (committed direct) ==
+
+The user closed the wording round's last parked item: "Change
+(Y/N/*)? " -> "Change (Y/N/*)? N\b" - the N default displayed
+like the other Y/N prompts. RETURN was already N (grouped with
+'N' in replace()'s switch); the N\b displays it. Verified: the
+prompt on the status line (vt.py), the RETURN-skip-all round-
+trip byte-exact (9 bytes unchanged - one lesson: ^Q-A asks the
+SEARCH string first, then "Change to:"; a scripted session needs
+exactly one RETURN per match plus one for the not-found
+dismissal - a stray extra RETURN edits the text, correctly).
+Committed direct to master (a one-string change, the user's
+"immediately commit"); the wording parking lot is empty.
