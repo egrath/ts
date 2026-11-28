@@ -848,6 +848,16 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Known issues / notes (not yet fixed)
 
+- **Message wording standardization is parked on the maintainer's
+  bucket list**: the full message inventory is in the session log
+  (2026-11-28). Agreed so far: every message ends with a trailing
+  space (the one offender, "Internal error!", is fixed); the
+  requirement-vs-failure rule ("Needs right-margin" vs "Can't
+  reformat!"). Parked: the "Error X-ing" vs "Can't X" unification,
+  the semicolon/colon split in the file-exists prompts, the
+  "msDos" casing in the mode prompt, the "Change (Y/N/*)" default
+  display.
+
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see
   the decisions log). A disk-full mid-save on DOS can damage the

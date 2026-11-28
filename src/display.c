@@ -1186,7 +1186,7 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 		hline6 = CO6;
 		break;
 	default:
-		warning ("Internal error!");
+		warning ("Internal error! ");
 		return;
 		/*NOTREACHED*/
 		break;

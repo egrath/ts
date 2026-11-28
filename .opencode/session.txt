@@ -1911,3 +1911,18 @@ documenting the workflow: the display bugs are invisible in the
 saved files - the tooling reproduces them. AGENTS.md's build
 section documents the tools and the smoke count fixed (six ->
 seven, stale since the seventh test landed).
+
+== 2026-11-28 - the message inventory; "Internal error!" trailing space ==
+
+The user asked for the full message list (the wording-consistency
+review). The inventory: 18 error messages, 5 confirmations, 10
+prompts, the menu prefixes/waits/status transients, the info
+screen, the help screens. The findings: "Internal error!" lacked
+the trailing space (FIXED); the "Error X-ing"/"Can't X" split; the
+semicolon/colon split in the file-exists prompts; "msDos" casing;
+the "Change (Y/N/*)" default undisplayed. The standardization =
+PARKED on the maintainer's bucket list (the AGENTS.md known-issues
+bullet); only the trailing-space fix landed. The requirement-vs-
+failure rule agreed: the precondition failures state the
+requirement ("Needs right-margin"), the attempted-and-broken
+actions state the failure ("Can't reformat!").
