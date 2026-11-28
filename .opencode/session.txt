@@ -2054,3 +2054,11 @@ Grid: the 3 sessions (the ^J and ^K-I overlays with rows 12+
 blank on a 30-line file; the close brings "line N" back and
 leaves no help remnants). Smoke 7/7, the four gates.
 NOT merged - the user's pass.
+
+== 2026-11-28 - helpclear merged to master ==
+
+The user's pass: "looks good". The helpclear branch fast-
+forwarded to master (624c7bc..6294886) and pushed. Master now
+carries: the overlay help/info screens erase the edit window
+before painting (the text below is hidden while up, back on
+close), vt.py's ED mode 0/1 + EL mode 1. The queue stands empty.

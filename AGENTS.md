@@ -230,6 +230,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   curses calls. Verified: the 3-session grid (the rows below
   the prompt blank on ^J and ^K-I, the text back and the help
   gone after close), smoke 7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (6294886).
 
 - 2026-11-28 — The command reference gained per-command examples
   (the maintainer's "document all commands, provide examples"):
