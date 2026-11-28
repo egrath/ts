@@ -750,7 +750,10 @@ void rm_set (void)
  * parameters:
  *     None.
  * notes:
- *     Does nothing while margin release (MRflag) is on. The line break
+ *     Beeps "Needs right-margin" when no margin is set (the error
+ *     waits for any key, like key_err()). Does nothing (silently)
+ *     while margin release (MRflag) is on - the MR status indicator
+ *     explains the state. The line break
  *     needs one free byte in the gap (gap_beg + 1 < gap_end); a
  *     line with no space before the margin cannot be broken and beeps
  *     "Can't reformat!".
@@ -760,8 +763,14 @@ void reform (void)
 	char	*tmp_ptr;
 	long	col_cnt;
 
-	if (MRflag || rt_marg == 0)	/* Margin released or no margin set:
-				 * nothing to reformat towards */
+	if (rt_marg == 0)
+	{
+		beep ();
+		prompt_key ("Needs right-margin ");
+		return;
+	}
+	if (MRflag)				/* Margin released: the user's own
+				 * doing, the MR indicator explains it */
 	{
 		return;
 	}
@@ -1457,11 +1466,11 @@ void mar_rel (void)
 	MRflag = !MRflag;
 	if (MRflag)
 	{
-		stat_print (COLS - 27, "MR", NULL, NULL);
+		stat_print (COLS - 19, "MR", NULL, NULL);
 	}
 	else
 	{
-		stat_print (COLS - 27, "  ", NULL, NULL);
+		stat_print (COLS - 19, "  ", NULL, NULL);
 	}
 }
 /* #######################################################################

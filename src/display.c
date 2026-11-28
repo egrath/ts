@@ -311,7 +311,7 @@ void status_line (void)
 	/* Show toggle status */
 	if (MRflag)
 	{
-		stat_print (COLS - 27, "MR", NULL, NULL);			/* Margin Release */
+		stat_print (COLS - 19, "MR", NULL, NULL);			/* Margin Release */
 	}
 	if (insflag)
 	{

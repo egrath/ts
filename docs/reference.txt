@@ -130,7 +130,9 @@ Reformatting and margins
                 the next hard CR (end of paragraph) or end of text:
                 lines are joined and re-broken just before the right
                 margin. Needs a margin to be set and a space to break
-                at; does nothing when margin release is on
+                at; does nothing when margin release is on. Without
+                a margin it beeps "Needs right-margin" (press any
+                key to continue)
 
 Right margin (RM):
 - No margin is set by default: long lines are never wrapped - right

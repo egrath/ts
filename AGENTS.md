@@ -203,6 +203,28 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — ^B without a margin beeps "Needs right-margin"; the
+  MR indicator moved: the word-processing round (justification,
+  centering, the tab expansion, ^O-B/^O-C) was ABANDONED by the
+  maintainer's decision - the architecture (the gap buffer + the
+  trailing-space soft/hard convention) does not support the
+  distributed justification's paragraph detection without soft-
+  return bytes (the 7-bit buffer has none free); the wordproc
+  branch was deleted with all its work, per the maintainer's
+  "forget about the whole feature". Kept from the round's
+  discussion: ^B (the 1995 direct key) with rt_marg == 0 now
+  beeps "Needs right-margin " in the key_err style (the any-key
+  dismissal); margin RELEASE (MRflag) stays a silent no-op - the
+  MR status indicator already explains the state. The MR
+  indicator moved from column COLS-27 (overlapping the mode
+  field's last byte - the user's report) to COLS-19: the status
+  reads "INDENT  INS  MR" / "PASTE  OVR  MR", both mar_rel() and
+  status_line() updated; the audited status-line fields are all
+  disjoint. Known pre-existing edge (not fixed): a filename
+  longer than ~49 characters runs into the L/C field.
+  Verified: the 3-scenario grid (the no-margin error, the
+  with-margin reflow clean + the after-^O-R-0 error, the MR
+  layout in the status line), smoke 7/7, gcc-16.
 - 2026-11-27 — Saving to a user-entered name confirms before
   overwriting: ^K-S/^K-X/^K-D on a nameless buffer prompted for a
   name and then silently clobbered an existing file (the user's

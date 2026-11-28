@@ -1869,3 +1869,27 @@ Six gaps found and fixed:
    round's leftover) deleted.
 
 Docs-only commit on master; smoke 7/7 after the rebuild.
+
+== 2026-11-28 - the wordproc feature abandoned; ^B error + the MR move (branch "breform") ==
+
+The user's decision after the wordproc round's display bug: forget
+the whole feature ("our architecture is not built for this kind of
+things") - the wordproc branch deleted (local + remote, including
+the uncommitted justify_line work); the distributed-justification
+design discussion is preserved only in this log.
+
+The kept pieces (branch "breform"):
+1. ^B with rt_marg == 0 now beeps "Needs right-margin " (the
+   key_err style, the any-key dismissal); the MRflag case stays a
+   silent no-op (the MR status indicator explains it - the user
+   agreed after asking what ^O-X does: the margin-release toggle).
+2. The MR indicator moved COLS-27 -> COLS-19 (it overlapped the
+   INDENT/PASTE field's last byte - the user's report): the status
+   now reads "INDENT  INS  MR" / "PASTE  OVR  MR"; both mar_rel()
+   and status_line() updated. The status-line column audit: all
+   fields disjoint; the one pre-existing edge (the long filename
+   vs the L/C field) noted, unfixed.
+
+Grid: the no-margin error + the editor continues; the with-margin
+reflow clean; the after-^O-R-0 error again; the MR layout correct
+in the status line. Smoke 7/7. NOT merged - the user's pass.
