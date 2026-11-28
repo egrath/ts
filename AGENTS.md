@@ -209,6 +209,28 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — Help/info overlays hide the text below them (the
+  user's report: a full-screen file kept its lower rows visible
+  under ^J/^K-I - "it confuses the user"): the overlays painted
+  only their own rows, so the edit window's remaining rows kept
+  the text. Fix: the timed-overlay path of do_help() werases the
+  window before painting, and info_func() werases the edit window
+  before its fields - while a help or info screen is up, ONLY the
+  help is visible; on close the main loop's display() repaints
+  the text (no new close machinery). The persistent-helpwin path
+  is untouched (the text beside it is the design). DEBUGGING
+  LESSON: the first vt.py grid showed the fix NOT working - the
+  editor was RIGHT all along (the pty stream contained the
+  erase, ncurses' ED mode 0 "\x1b[J" after a cursor move), the
+  REPLAY TOOL was incomplete: vt.py's ED handler implemented
+  only mode 2 (erase whole screen) and silently ignored mode 0
+  (erase cursor->end); EL mode 1 added too. A minimal ncurses
+  repro (paint 22 lines, werase, repaint) isolated the tool vs
+  the editor - check the RAW pty bytes before doubting the
+  curses calls. Verified: the 3-session grid (the rows below
+  the prompt blank on ^J and ^K-I, the text back and the help
+  gone after close), smoke 7/7, the four gates.
+
 - 2026-11-28 — The command reference gained per-command examples
   (the maintainer's "document all commands, provide examples"):
   the | cursor notation ("foo|bar" = the cursor between the o's)

@@ -2028,3 +2028,29 @@ arrived; both went into bdbb01e ("The replace prompt shows the
 N default...") - the message under-describes the diff. This
 entry + the AGENTS.md decisions entry are the round's record;
 no history rewritten.
+
+== 2026-11-28 - the overlay help hides the text (branch "helpclear") ==
+
+The user's bug report: a full-screen file under ^J (or ^K-I)
+kept its lower rows visible below the help screen. The overlays
+painted only their own rows (do_help's help_line rows 0-6, the
+prompt row 8; info_func's 8 fields) - nothing erased the rest
+of the edit window. Fix: werase in do_help's overlay branch
+(hwindow != helpwin) and in info_func before the fields; the
+close path needs nothing (the main loop's display() repaints).
+The persistent-helpwin path untouched (the text beside it is
+the design).
+
+The debugging detour: the first grid showed the fix NOT working
+- but the RAW pty stream contained the erase (\x1b[9B\x1b[J -
+ncurses ED mode 0); the replay tool vt.py implemented only ED
+mode 2 (whole screen) and IGNORED mode 0 (cursor->end). A
+minimal ncurses repro (22 lines, werase, repaint) proved the
+curses calls right; vt.py gained ED modes 0/1 and EL mode 1.
+Lesson recorded in AGENTS.md: check the raw pty bytes before
+doubting the curses calls.
+
+Grid: the 3 sessions (the ^J and ^K-I overlays with rows 12+
+blank on a 30-line file; the close brings "line N" back and
+leaves no help remnants). Smoke 7/7, the four gates.
+NOT merged - the user's pass.

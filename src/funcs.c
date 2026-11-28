@@ -268,6 +268,7 @@ void info_func (void)
 		break;
 	}
 	status (0, "TextStar, version %s", tsrev, NULL);
+	werase (editwin);		/* The info screen hides ALL text */
 	wmove (editwin, 0, 0);
 	wp4 ("           Editing: `%s` at line `%u` column `%u`\n", txtname, txt_x, txt_y);		/* show full name */
 	wp2 ("          Modified: `%s`\n", mod ? "Yes" : "No");

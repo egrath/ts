@@ -24,11 +24,27 @@ while i < len(data):
                 r = (ps[0] - 1) if len(ps) > 0 else 0
                 c = (ps[1] - 1) if len(ps) > 1 else 0
             elif cmd == 'J':
-                if (ps[0] if ps else 0) == 2:
+                mode = ps[0] if ps else 0
+                if mode == 0:		# Cursor to end of display
+                    for x in range(c, W):
+                        scr[r][x] = ' '
+                    for y in range(r + 1, H):
+                        scr[y] = [' '] * W
+                elif mode == 1:		# Start to cursor
+                    for y in range(0, r):
+                        scr[y] = [' '] * W
+                    for x in range(0, c + 1):
+                        scr[r][x] = ' '
+                else:			# 2 (or default): whole screen
                     scr = [[' '] * W for _ in range(H)]
             elif cmd == 'K':
-                for x in range(c, W):
-                    scr[r][x] = ' '
+                mode = ps[0] if ps else 0
+                if mode == 0:		# Cursor to end of line
+                    for x in range(c, W):
+                        scr[r][x] = ' '
+                else:			# 1: start of line to cursor
+                    for x in range(0, c + 1):
+                        scr[r][x] = ' '
             elif cmd == 'A':
                 r = max(0, r - (ps[0] if ps else 1))
             elif cmd == 'B':

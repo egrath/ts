@@ -1139,6 +1139,9 @@ static void help_line (WINDOW *hwindow, int row, char *hline)
  *     Centers the HWIDTH-wide text on wider terminals. On the persistent
  *     helpwin the separator follows helplines; the alarm() timeout of
  *     the timed menus re-enters this via the alarm_*_hlp trampolines.
+ *     The timed overlay erases the whole window first: while a help
+ *     screen is up, no text shows below it - the text returns via
+ *     display() when the screen closes.
  * ####################################################################### */
 void do_help (enum helptype helprequest, WINDOW *hwindow)
 {
@@ -1195,6 +1198,10 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 	if (hwindow == helpwin)
 	{
 		touchwin (hwindow);
+	}
+	else
+	{
+		werase (hwindow);	/* The overlay hides ALL text */
 	}
 
 	help_line (hwindow, 0, hline0);
