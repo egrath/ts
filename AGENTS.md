@@ -82,8 +82,14 @@ cursor clamps at the marker start and nothing can be written behind it.
   are the override points for other targets.
 - `make clean` empties `build/` but keeps the directory; `make install`
   strips + moves the binary to `BINDIR`.
-- Smoke tests: `sh tests/smoke.sh` (expect + xxd) — runs six pty-driven
+- Smoke tests: `sh tests/smoke.sh` (expect + xxd) — runs seven pty-driven
   round-trip tests against `build/ts`; run after every change.
+- Display verification: `tests/vt100n.terminfo` (a vt100 terminfo with
+  `csr`/`ri` stripped — install with `tic tests/vt100n.terminfo`, run
+  the editor with `TERM=vt100n`) and `tests/vt.py` (a minimal ANSI
+  screen emulator: replays a captured pty log, prints the screen row
+  by row). See tests/README.md — display bugs are invisible in the
+  saved files, only the screen desyncs.
 - **Future targets: Windows, Macintosh, Linux** — and Solaris should
   "come free" if it compiles cleanly on the others (UNIX, DOS and ULTRIX
   are done). Add no per-platform

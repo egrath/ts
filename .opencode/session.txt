@@ -1902,3 +1902,12 @@ to master (c8b5e49..9db84fa) and pushed. Master now carries: the
 indicator at COLS-19 ("INS  MR" / "OVR  MR"), the reference.txt
 entries. The wordproc feature stays forgotten (the branch
 deleted). The queue stands empty.
+
+== 2026-11-28 - the display-verification tooling committed (tests/) ==
+
+The vt100n terminfo (csr/ri stripped) and the vt.py ANSI screen
+emulator moved into the tree (tests/), with tests/README.md
+documenting the workflow: the display bugs are invisible in the
+saved files - the tooling reproduces them. AGENTS.md's build
+section documents the tools and the smoke count fixed (six ->
+seven, stale since the seventh test landed).

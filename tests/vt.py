@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+# vt.py - a minimal-but-correct vt100/ANSI screen emulator for the
+# display-bug checks: replays a captured pty log (expect's output) and
+# prints the resulting screen, one row per line, e.g.:
+#     TERM=vt100n expect ... 2> session.log
+#     python3 tests/vt.py session.log
+# Handles CUP, CUU/CUD/CUF/CUB, ED, EL, SGR (ignored), CR/LF/BS and
+# printables. Pairs with tests/vt100n.terminfo (no hardware scroll,
+# so the replay shows the plain cell writes).
+import sys, re
+data = open(sys.argv[1], 'rb').read().decode('latin1')
+W, H = 80, 24
+scr = [[' '] * W for _ in range(H)]
+r = c = 0
+i = 0
+while i < len(data):
+    ch = data[i]
+    if ch == '\x1b':
+        m = re.match(r'\x1b\[([0-9;?]*)([A-Za-z])', data[i:])
+        if m:
+            params, cmd = m.group(1), m.group(2)
+            ps = [int(x) for x in params.split(';') if x.isdigit()]
+            if cmd == 'H':
+                r = (ps[0] - 1) if len(ps) > 0 else 0
+                c = (ps[1] - 1) if len(ps) > 1 else 0
+            elif cmd == 'J':
+                if (ps[0] if ps else 0) == 2:
+                    scr = [[' '] * W for _ in range(H)]
+            elif cmd == 'K':
+                for x in range(c, W):
+                    scr[r][x] = ' '
+            elif cmd == 'A':
+                r = max(0, r - (ps[0] if ps else 1))
+            elif cmd == 'B':
+                r = min(H - 1, r + (ps[0] if ps else 1))
+            elif cmd == 'C':
+                c = min(W - 1, c + (ps[0] if ps else 1))
+            elif cmd == 'D':
+                c = max(0, c - (ps[0] if ps else 1))
+            i += m.end()
+            continue
+        m2 = re.match(r'\x1b[=><]|\x1b[()][A-Z0-9]', data[i:])
+        if m2:
+            i += m2.end()
+            continue
+        i += 1
+        continue
+    if ch == '\r':
+        c = 0
+    elif ch == '\n':
+        r = min(H - 1, r + 1)
+    elif ch == '\b':
+        c = max(0, c - 1)
+    elif ch >= ' ':
+        scr[r][c] = ch
+        c = min(W - 1, c + 1)
+    i += 1
+for row in scr:
+    print('|' + ''.join(row).rstrip() + '|')
