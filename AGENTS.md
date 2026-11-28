@@ -232,6 +232,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   Verified: the 5-session vt.py grid (the prompt on replayed line
   11, column 0, line 10 clean on all screens), smoke 7/7, the
   four gates.
+  Runtime-verified by the maintainer; merged to master (48b5a82).
 
 - 2026-11-28 — Message wording standardized: 22 strings in 23 call
   sites re-worded to the "error:"/"warning:" prefix scheme. Errors:
@@ -269,6 +270,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   scripted session needs a sacrificial key after every error).
   Verified: the 7-session pty grid (12 messages byte-exact,
   TERM=vt100n), smoke 7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (30b83c0).
 
 - 2026-11-28 — ^B without a margin beeps "Needs right-margin"; the
   MR indicator moved: the word-processing round (justification,

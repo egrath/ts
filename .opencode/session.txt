@@ -1991,3 +1991,13 @@ Grid: vt.py replays, line 11 = the prompt on all five screens
 sessions end on the expect timeout (the screen stays up - the
 editor is killed, exit 9 expected). Smoke 7/7, the four gates.
 Second commit on "wording" - both rounds get one hardware pass.
+
+== 2026-11-28 - wording merged to master ==
+
+The user's pass: "very good". The wording branch fast-forwarded
+to master (8c45fd8..48b5a82) and pushed. Master carries both
+rounds: the message wording scheme (22 strings, the error:/
+warning: prefixes) and the help/info prompts pinned to row 11
+("Press any key" / "Press a MENU key for additional help or
+RETURN"). The wordproc feature stays forgotten; the wording
+parking lot holds only the "Change (Y/N/*)?" default display.
