@@ -27,7 +27,7 @@ General
 -------
 Any key clears a warning shown at the right edge; RETURN or SPACE
 acknowledge it. SPACE cancels a two-key menu without doing anything.
-Unknown command keys beep ("Unknown command").
+Unknown command keys beep ("warning: unknown key command").
 
 Cursor movement
 ---------------
@@ -131,7 +131,7 @@ Reformatting and margins
                 lines are joined and re-broken just before the right
                 margin. Needs a margin to be set and a space to break
                 at; does nothing when margin release is on. Without
-                a margin it beeps "Needs right-margin" (press any
+                a margin it beeps "error: need right-margin" (press any
                 key to continue)
 
 Right margin (RM):

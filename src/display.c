@@ -29,7 +29,7 @@
 void val_err (void)
 {
 	beep ();
-	prompt_key ("Value error ");
+	prompt_key ("error: numeral expected ");
 }
 
 /* #######################################################################
@@ -44,7 +44,7 @@ void val_err (void)
 void not_found (void)
 {
 	beep ();
-	prompt_key ("Text not found ");
+	prompt_key ("search text not found ");
 }
 /* #######################################################################
  * int blk_err (char level)
@@ -52,7 +52,8 @@ void not_found (void)
  *     Check that a block operation may run: either no block is marked
  *     (markers outside the text) or - for operations that act at the
  *     cursor (level > 1) - the cursor sits inside the marked block.
- *     Beeps and reports "Block error" when the operation must not run.
+ *     Beeps and reports "error: block range invalid" when the
+ *     operation must not run.
  * returns:
  *     1 = error, refuse the operation; 0 = ok.
  * parameters:
@@ -67,7 +68,7 @@ int blk_err (char level)
 	    (blk_beg < txt_beg) || (blk_end > txt_end))	/* No block */
 	{
 		beep ();
-		prompt_key ("Block error ");
+		prompt_key ("error: block range invalid ");
 		return (1);
 	}
 	else
@@ -87,7 +88,7 @@ int blk_err (char level)
 void key_err (void)
 {
 	beep ();
-	prompt_key ("Unknown command ");
+	prompt_key ("warning: unknown key command ");
 }
 /* #######################################################################
  * void tpa_err (void)
@@ -102,7 +103,7 @@ void key_err (void)
 void tpa_err (void)
 {
 	beep ();
-	prompt_key ("Out of memory! ");
+	prompt_key ("error: out of memory ");
 }
 /* #######################################################################
  * char abandon (void)
@@ -241,7 +242,7 @@ static void status_linecol (int force)
  * purpose:
  *     Clear and redraw the WHOLE status line, then print the given
  *     text at column "col". Used for transient messages like "SUE
- *     loading..." / "TextStar writing ...".
+ *     loading..." / "writing file ...".
  * returns:
  *     Nothing.
  * parameters:
@@ -373,7 +374,7 @@ void prompt (int col, char *st1, ...)
  * void warning (char *strptr)
  * purpose:
  *     Show a short warning/prompt right-aligned on the prompt line
- *     ("New file", "^K-", "Block error", ...).
+ *     ("new file", "^K-", "error: block range invalid", ...).
  * returns:
  *     Nothing.
  * parameters:
@@ -1186,7 +1187,7 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 		hline6 = CO6;
 		break;
 	default:
-		warning ("Internal error! ");
+		warning ("error: internal error ");
 		return;
 		/*NOTREACHED*/
 		break;

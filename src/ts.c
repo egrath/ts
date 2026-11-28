@@ -226,7 +226,7 @@ static int do_alloc (long allocsize)
  *     new buffer.
  * notes:
  *     On load failure the file name is dropped and the session
- *     continues as a new file. The "New file" warning means
+ *     continues as a new file. The "new file" warning means
  *     "nothing was read from disk": it is suppressed for a loaded
  *     0-byte file (the file exists - the buffer honestly mirrors
  *     it). Leaves disp_mode = dpage so the first
@@ -259,7 +259,7 @@ void edit_init (char *v_name)
 		if (strlen (v_name) >= sizeof (txtname))
 		{
 			beep ();
-			prompt_key ("Filename too long! ");
+			prompt_key ("error: filename too long ");
 		}
 		else
 		{
@@ -295,7 +295,7 @@ void edit_init (char *v_name)
 	if (gap_beg == txt_beg && !loaded)	/* Nothing read, NEW file */
 	{
 		display ();				/* Show 1st screen */
-		warning ("New file ");	/* Warn user */
+		warning ("new file ");	/* Warn user */
 		warnflag = 1;			/* Flag; see input routines */
 	}
 	else					/* Move text to start of working area */

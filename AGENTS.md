@@ -209,6 +209,43 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — Message wording standardized: 22 strings in 23 call
+  sites re-worded to the "error:"/"warning:" prefix scheme. Errors:
+  "error: numeral expected", "error: out of memory", "error: file
+  not found", "error: file too big", "error: failed to read from
+  file", "error: failed to write to file" (BOTH the open and the
+  write failure - the stage distinction is dropped by design),
+  "error: failed to rename file", "error: no name given",
+  "error: failed to open shell", "error: command too long to
+  execute" (the $SHELL variable), "error: command too long" (the
+  command build, x2), "error: block range invalid" (both sites),
+  "error: internal error", "error: filename too long",
+  "error: need right-margin" (the maintainer's wording, replacing
+  "Needs right-margin"). Warnings: "warning: unknown key command",
+  "warning: can't format text". Unprefixed by decision: "search
+  text not found" (clearer for the user without a prefix).
+  Confirmations: "File exists:" -> "File exists;" (matches
+  abandon()'s semicolon). Status transients: "TextStar
+  loading/writing ..." -> "loading/writing file \"...\" ..."
+  (the "TextStar" prefix dropped). Startup: "New file" -> "new
+  file" - the only non-blocking warning (the warnflag mechanics
+  untouched; it fires for a no-name buffer and for an absent named
+  file, NOT for a 0-byte loaded file). The mode prompt's "msDos"
+  -> "MSDOS" (the info screen already said MSDOS). Every message
+  keeps the trailing space. The requirement-vs-failure rule from
+  the breform round is superseded by the prefix scheme. Grid
+  findings: load is ^K-L (there is no ^K-E case - it beeps
+  key_err); ^K-L on an absent file is SILENT by design (load()
+  returns 0 without a message - "error: file not found" belongs
+  to ^K-R readblk); the spawn itself emits a "loading file"
+  transient; "error: no name given" is unreachable by keys
+  (save_fname() aborts before save() - defensive only); the
+  too-long-name trigger needs >= TXTNAME_SIZE (2049 on macOS)
+  characters; prompt_key errors SWALLOW the dismissing key (a
+  scripted session needs a sacrificial key after every error).
+  Verified: the 7-session pty grid (12 messages byte-exact,
+  TERM=vt100n), smoke 7/7, the four gates.
+
 - 2026-11-28 — ^B without a margin beeps "Needs right-margin"; the
   MR indicator moved: the word-processing round (justification,
   centering, the tab expansion, ^O-B/^O-C) was ABANDONED by the
@@ -848,15 +885,11 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Known issues / notes (not yet fixed)
 
-- **Message wording standardization is parked on the maintainer's
-  bucket list**: the full message inventory is in the session log
-  (2026-11-28). Agreed so far: every message ends with a trailing
-  space (the one offender, "Internal error!", is fixed); the
-  requirement-vs-failure rule ("Needs right-margin" vs "Can't
-  reformat!"). Parked: the "Error X-ing" vs "Can't X" unification,
-  the semicolon/colon split in the file-exists prompts, the
-  "msDos" casing in the mode prompt, the "Change (Y/N/*)" default
-  display.
+- **Message wording**: standardized 2026-11-28 (the decisions-log
+  entry above). Every message ends with a trailing space; the full
+  message inventory is in the session log. Remaining parked item:
+  the "Change (Y/N/*)?" replace prompt shows no default (every
+  other Y/N prompt displays its N default via the N\b trick).
 
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see

@@ -110,7 +110,7 @@ void onscr_hlp (void)
  *     forward from the cursor.
  * returns:
  *     1 when the string was found, 0 on empty input or not found
- *     (with "Text not found" feedback).
+ *     (with "search text not found" feedback).
  * parameters:
  *     None; works on the global search string s_str/sptr.
  * notes:
@@ -642,7 +642,7 @@ int replace (void)
  * parameters:
  *     None.
  * notes:
- *     A non-numeric answer beeps with "Value error"; the cursor lands
+ *     A non-numeric answer beeps with "error: numeral expected"; the cursor lands
  *     on column 1 of the closest reachable line and the screen centers
  *     on it (dpages).
  * ####################################################################### */
@@ -663,7 +663,7 @@ void goto_line (void)
 		}
 		else
 		{
-			val_err ();	/* Value error */
+			val_err ();	/* error: numeral expected */
 		}
 	}
 }
@@ -750,13 +750,13 @@ void rm_set (void)
  * parameters:
  *     None.
  * notes:
- *     Beeps "Needs right-margin" when no margin is set (the error
+ *     Beeps "error: need right-margin" when no margin is set (the error
  *     waits for any key, like key_err()). Does nothing (silently)
  *     while margin release (MRflag) is on - the MR status indicator
  *     explains the state. The line break
  *     needs one free byte in the gap (gap_beg + 1 < gap_end); a
  *     line with no space before the margin cannot be broken and beeps
- *     "Can't reformat!".
+ *     "warning: can't format text".
  * ####################################################################### */
 void reform (void)
 {
@@ -766,7 +766,7 @@ void reform (void)
 	if (rt_marg == 0)
 	{
 		beep ();
-		prompt_key ("Needs right-margin ");
+		prompt_key ("error: need right-margin ");
 		return;
 	}
 	if (MRflag)				/* Margin released: the user's own
@@ -860,7 +860,7 @@ void reform (void)
 		{
 			txt_y = column (gap_end);
 			beep ();
-			prompt_key ("Can't reformat! ");
+			prompt_key ("warning: can't format text ");
 			return;
 		}
 		/* Break line if necessary */
@@ -1065,7 +1065,7 @@ void writeblk (void)
 		else
 		{
 			c = toupper (prompt_key (
-				"File exists: O(verwrite)/A(ppend)/Q(uit)? Q\b"));
+				"File exists; O(verwrite)/A(ppend)/Q(uit)? Q\b"));
 			if (c == 'A' || c == 'O')
 			{
 				wechochar (promptwin, c);
@@ -1086,7 +1086,7 @@ void writeblk (void)
  * purpose:
  *     The ^K R "read block" command: load a file INTO the text at the
  *     cursor (load() appends at the gap and the gap is then moved to
- *     the insertion point). "File not found"/"File too big" feedback
+ *     the insertion point). "error: file not found"/"error: file too big" feedback
  *     as appropriate.
  * returns:
  *     Nothing.
@@ -1119,7 +1119,7 @@ void readblk (void)
 		else						/* No file */
 		{
 			beep ();
-			prompt_key ("File not found ");
+			prompt_key ("error: file not found ");
 		}
 	}
 }
@@ -1134,7 +1134,7 @@ void readblk (void)
  * parameters:
  *     None.
  * notes:
- *     edit_init() handles allocation, loading and the "New file"
+ *     edit_init() handles allocation, loading and the "new file"
  *     warning; this command only guards and feeds it.
  * ####################################################################### */
 void new_file (void)
@@ -1194,11 +1194,11 @@ int save (char *s_name, char *s_type)
 	if (strlen (s_name) == 0)
 	{
 		beep ();
-		prompt_key ("No name specified ");
+		prompt_key ("error: no name given ");
 		return (0);
 	}
 
-	status (0, "TextStar writing \"%s\"...", s_name, NULL);
+	status (0, "writing file \"%s\" ...", s_name, NULL);
 
 	/* Overwrite saves go to a temp file first: a disk-full or any
 	 * other write error then leaves the original untouched. Appends
@@ -1223,7 +1223,7 @@ int save (char *s_name, char *s_type)
 	if (s_file == (FILE *) NULL)
 	{
 		beep ();
-		prompt_key ("Can't write to file! ");
+		prompt_key ("error: failed to write to file ");
 		status_line ();	/* restore */
 		return (0);
 	}
@@ -1272,7 +1272,7 @@ int save (char *s_name, char *s_type)
 	if (ioerr)
 	{
 		beep ();
-		prompt_key ("Error writing file! ");
+		prompt_key ("error: failed to write to file ");
 #ifdef UNIX
 		if (atomic)
 		{
@@ -1289,7 +1289,7 @@ int save (char *s_name, char *s_type)
 		{
 			remove (tmpname);
 			beep ();
-			prompt_key ("Error replacing file! ");
+			prompt_key ("error: failed to rename file ");
 			status_line ();
 			return (0);
 		}
@@ -1337,7 +1337,7 @@ int load (char *l_name)
 		return (0);
 	}
 
-	status (0, "TextStar loading \"%s\"...", l_name, NULL);
+	status (0, "loading file \"%s\" ...", l_name, NULL);
 	j = 1;
 	old_beg = gap_beg;
 	while ((got = fread (inbuf, 1, sizeof (inbuf), l_file)) > 0)
@@ -1356,7 +1356,7 @@ int load (char *l_name)
 			if (gap_beg + 1 >= gap_end)
 			{
 				beep ();
-				prompt_key ("File too big ");
+				prompt_key ("error: file too big ");
 				gap_beg = old_beg;
 				fclose (l_file);
 				status_line ();
@@ -1390,7 +1390,7 @@ int load (char *l_name)
 	if (ferror (l_file))			/* Read error, not clean EOF */
 	{
 		beep ();
-		prompt_key ("Error reading file! ");
+		prompt_key ("error: failed to read from file ");
 		gap_beg = old_beg;			/* Keep nothing of a partial read */
 		fclose (l_file);
 		status_line ();
@@ -1415,7 +1415,7 @@ int load (char *l_name)
  * void set_file_mode (void)
  * purpose:
  *     The ^K F "change file mode" command: prompt U/D/M and set
- *     filemode (Unix / msDos / Macintosh line endings for save()).
+ *     filemode (Unix / MSDOS / Macintosh line endings for save()).
  * returns:
  *     Nothing.
  * parameters:
@@ -1428,7 +1428,7 @@ void set_file_mode (void)
 {
 	int	keyin;
 
-	keyin = toupper (prompt_key ("File mode: Unix, msDos, or Macintosh (U/D/M)? "));
+	keyin = toupper (prompt_key ("File mode: Unix, MSDOS, or Macintosh (U/D/M)? "));
 	switch (keyin)
 	{
 	case 'U':
@@ -1503,7 +1503,7 @@ static int blk_clamp (void)
 	if (blk_beg > blk_end)
 	{
 		beep ();
-		prompt_key ("Block error ");
+		prompt_key ("error: block range invalid ");
 		return (0);
 	}
 	return (1);
@@ -2393,7 +2393,7 @@ void do_shell (void)
 	 * command build (" -c \"" + quotes + terminator). */
 	if (strlen (usershell) + 8 > sizeof (commands))
 	{
-		prompt_key ("$SHELL variable too long ");
+		prompt_key ("error: command too long to execute ");
 		return;
 	}
 
@@ -2435,7 +2435,7 @@ void do_shell (void)
 		if ((int) (strlen (usershell) + 2 * strlen (respptr) + 8)
 			> (int) sizeof (commands))
 		{
-			prompt_key ("Command too long ");
+			prompt_key ("error: command too long ");
 			return;
 		}
 		strcpy (commands, usershell);
@@ -2455,7 +2455,7 @@ void do_shell (void)
 		/* Have response only */
 		if (shell_escape (commands, (int) sizeof (commands), respptr) < 0)
 		{
-			prompt_key ("Command too long ");
+			prompt_key ("error: command too long ");
 			return;
 		}
 	}
@@ -2495,7 +2495,7 @@ void do_shell (void)
 		}
 		else
 		{
-			prompt_key ("popen() error ");
+			prompt_key ("error: failed to open shell ");
 		}
 	}
 	else

@@ -1926,3 +1926,43 @@ bullet); only the trailing-space fix landed. The requirement-vs-
 failure rule agreed: the precondition failures state the
 requirement ("Needs right-margin"), the attempted-and-broken
 actions state the failure ("Can't reformat!").
+
+== 2026-11-28 - the message wording round (branch "wording") ==
+
+The user's wording pass over the full message inventory: 22
+strings in 23 call sites, the "error:"/"warning:" prefix scheme.
+All decisions by the user: the trailing space stays on every
+message; "search text not found" unprefixed (clearer without);
+"Command too long" -> "error: command too long" (x2, the do_shell
+build overflow); both "Block error" sites change; "Needs
+right-margin" -> "error: need right-margin"; "New file" -> "new
+file" (after a walkthrough of exactly when it fires: no-name
+buffer or an absent named file, never a 0-byte loaded file, and
+why it must stay non-blocking - the warnflag design, the first
+typed character goes into the text); "msDos" -> "MSDOS" (the
+prompt only - the info screen was already right). The save/open
+stage distinction is dropped by the user's mapping ("error:
+failed to write to file" for both). Still parked: the "Change
+(Y/N/*)?" default display (the AGENTS.md known-issues bullet).
+
+Grid findings (the editor was RIGHT every time - the scenarios
+were wrong): load is ^K-L, there is no ^K-E case (key_err); ^K-L
+on an absent file is SILENT (load() returns 0 - the "file not
+found" error is readblk's, ^K-R); the spawn emits its own
+"loading file" transient (the startup load), so a load-roundtrip
+log shows it twice - correct; ^K-S on a NAMED buffer saves
+directly (no name prompt - the scripted name landed in the text
+and triggered the abandon path); "error: no name given" is
+unreachable by keys (save_fname aborts first); the too-long-name
+test needs >= TXTNAME_SIZE (2049 on macOS: PATH_MAX+FILENAME_MAX+
+1) chars; prompt_key errors swallow the dismissing key - a
+scripted session needs a sacrificial key after every error.
+
+Also corrected in passing: "TextStar, version %s" is the ^K-I
+info screen's status-line line, NOT a startup transient (the
+earlier inventory table misplaced it).
+
+Verified: the 7-session pty grid (12 runtime-triggerable
+messages byte-exact under TERM=vt100n; the rest defensive-
+unreachable, grep-verified at the call sites), smoke 7/7, the
+four gates. NOT merged - the user's pass.
