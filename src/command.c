@@ -167,7 +167,8 @@ void key_scan (void)
 		}
 		do_help (PRIMARY, editwin);
 		wattrset (editwin, PROMPTATTR);
-		wp1 ("Strike a MENU KEY or RETURN: ");
+		wmove (editwin, HELP_PROMPT_ROW, 0);
+		wp1 ("Press a MENU key for additional help or RETURN");
 		wattrset (editwin, A_NORMAL);
 		wrefresh (editwin);
 		ch = wait_key ();

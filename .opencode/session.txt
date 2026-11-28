@@ -1966,3 +1966,28 @@ Verified: the 7-session pty grid (12 runtime-triggerable
 messages byte-exact under TERM=vt100n; the rest defensive-
 unreachable, grep-verified at the call sites), smoke 7/7, the
 four gates. NOT merged - the user's pass.
+
+== 2026-11-28 - the help-prompt row pinned + the wording (branch "wording") ==
+
+The user pasted all five overlay screens: the strike-any-key
+prompts sat on TWO different rows (10 for the ^J menu and the ^K
+screen, 11 for Q/O/info). Root cause: the prompts were placed by
+the CURSOR POSITION left by the preceding text - and the Q/O
+screens' last table lines (CQ6 80 spaces, CO6 89 chars) WRAPPED
+the curses cursor, adding a row; the info screen's row came from
+its 8 fields plus a 4-space indent. The user's spec: all prompts
+on row 11 (1-based), aligned on the left.
+
+Fix: HELP_PROMPT_ROW 8 (ts.h, 0-based edit-window row = 1-based
+screen row 11), an explicit wmove at the five sites, do_help's
+trailing waddstr("\n") removed (the width-dependent positioner),
+the info prompt's 4-space indent dropped (aligns with the info
+block's left edge, "Control characters:"), and the wording:
+"Press any key" / "Press a MENU key for additional help or
+RETURN" (no colons - the user's exact strings).
+
+Grid: vt.py replays, line 11 = the prompt on all five screens
+(the ^J menu, ^J-K, ^J-Q, ^J-O, ^K-I), line 10 clean; the
+sessions end on the expect timeout (the screen stays up - the
+editor is killed, exit 9 expected). Smoke 7/7, the four gates.
+Second commit on "wording" - both rounds get one hardware pass.

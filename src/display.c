@@ -1222,8 +1222,4 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 		wattroff (hwindow, STATATTR);
 		wrefresh (hwindow);
 	}
-	else
-	{
-		waddstr (hwindow, "\n");		/* Next line */
-	}
 }

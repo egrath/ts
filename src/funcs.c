@@ -24,7 +24,7 @@
  * purpose:
  *     Show the ^K block/file command help: in the persistent help
  *     window when help mode is on, otherwise as a timed overlay in
- *     the edit window ("strike any key").
+ *     the edit window ("press any key").
  * returns:
  *     Nothing.
  * parameters:
@@ -44,7 +44,8 @@ void block_hlp (void)
 	{
 		do_help (htype, editwin);		/* Show in edit window */
 		wattrset (editwin, PROMPTATTR);
-		wp1 ("Strike any key: ");
+		wmove (editwin, HELP_PROMPT_ROW, 0);
+		wp1 ("Press any key");
 		wattrset (editwin, A_NORMAL);
 		wrefresh (editwin);
 		wait_key ();
@@ -70,7 +71,8 @@ void quick_hlp (void)
 	{
 		do_help (QUICK, editwin);		/* Show in edit window */
 		wattrset (editwin, PROMPTATTR);
-		wp1 ("Strike any key: ");
+		wmove (editwin, HELP_PROMPT_ROW, 0);
+		wp1 ("Press any key");
 		wattrset (editwin, A_NORMAL);
 		wrefresh (editwin);
 		wait_key ();
@@ -96,7 +98,8 @@ void onscr_hlp (void)
 	{
 		do_help (ONSCREEN, editwin);		/* Show in edit window */
 		wattrset (editwin, PROMPTATTR);
-		wp1 ("Strike any key: ");
+		wmove (editwin, HELP_PROMPT_ROW, 0);
+		wp1 ("Press any key");
 		wattrset (editwin, A_NORMAL);
 		wrefresh (editwin);
 		wait_key ();
@@ -276,7 +279,8 @@ void info_func (void)
 	     gap_beg - txt_beg + txt_end - gap_end, gap_end - gap_beg - 1);
 	wp2 ("     Terminal type: `%s`\n", longname ());
 	wattrset (editwin, PROMPTATTR);
-	wp1 ("    Strike any key: ");
+	wmove (editwin, HELP_PROMPT_ROW, 0);
+	wp1 ("Press any key");
 	wattrset (editwin, A_NORMAL);
 	wrefresh (editwin);
 	wait_key ();					/* Get key */

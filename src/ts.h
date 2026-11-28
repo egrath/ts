@@ -360,6 +360,12 @@ extern void q_key (void), k_key (void), o_key (void);
 /* ===================== GLOBAL MACROS ==================== */
 
 #define wp1(str1) wclrtoeol (editwin); xw_printw (editwin, str1)
+
+/* The "press any key" row on the overlay help and info screens:
+ * 0-based in the edit window - the 11th screen row on a standard
+ * terminal with no persistent help. Explicit: the row must not
+ * depend on the preceding table's line widths. */
+#define HELP_PROMPT_ROW 8
 #define wp2(str1, str2) wclrtoeol (editwin); xw_printw (editwin, str1, str2)
 #define wp3(str1, str2, str3) wclrtoeol (editwin); \
 	xw_printw (editwin, str1, str2, str3)

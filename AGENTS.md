@@ -209,6 +209,30 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-28 — The help/info prompts pinned to one row, and the
+  strike-any-key wording retired: the "Strike any key: "/"Strike a
+  MENU KEY or RETURN: " prompts were placed IMPLICITLY (wp1 prints
+  wherever the preceding text left the cursor), so the row was an
+  accident of the last table line's width - the full-width space
+  filler lines (CQ6/CO6) wrapped the curses cursor and pushed the
+  Q/O prompts one row BELOW the K/menu prompts, and the ^K-I info
+  screen sat on its own row too (8 field lines) with a 4-space
+  indent the others lacked (the user's report, with the five
+  screens pasted). Fix: HELP_PROMPT_ROW (ts.h, 8 - 0-based in the
+  edit window, the 11th screen row on a standard terminal) and an
+  explicit wmove at all five sites (block_hlp/quick_hlp/onscr_hlp,
+  info_func, the ^J menu); do_help's trailing waddstr("\n") - the
+  width-dependent positioner - removed. Wording per the
+  maintainer: "Press any key" (no colon, no indent - it aligns
+  with the info screen's "Control characters:" left edge) and
+  "Press a MENU key for additional help or RETURN". The info
+  prompt stops depending on the field count. Persistent-help
+  (helpwin) has no prompts and is unaffected; the alarm-timed
+  re-entries repaint at the same fixed row.
+  Verified: the 5-session vt.py grid (the prompt on replayed line
+  11, column 0, line 10 clean on all screens), smoke 7/7, the
+  four gates.
+
 - 2026-11-28 — Message wording standardized: 22 strings in 23 call
   sites re-worded to the "error:"/"warning:" prefix scheme. Errors:
   "error: numeral expected", "error: out of memory", "error: file
