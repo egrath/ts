@@ -1893,3 +1893,12 @@ The kept pieces (branch "breform"):
 Grid: the no-margin error + the editor continues; the with-margin
 reflow clean; the after-^O-R-0 error again; the MR layout correct
 in the status line. Smoke 7/7. NOT merged - the user's pass.
+
+== 2026-11-28 - breform merged to master ==
+
+The user's pass: "looks good". The breform branch fast-forwarded
+to master (c8b5e49..9db84fa) and pushed. Master now carries: the
+^B "Needs right-margin" error (the MR case silent), the MR
+indicator at COLS-19 ("INS  MR" / "OVR  MR"), the reference.txt
+entries. The wordproc feature stays forgotten (the branch
+deleted). The queue stands empty.

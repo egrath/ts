@@ -225,6 +225,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   Verified: the 3-scenario grid (the no-margin error, the
   with-margin reflow clean + the after-^O-R-0 error, the MR
   layout in the status line), smoke 7/7, gcc-16.
+  Runtime-verified by the maintainer; merged to master (9db84fa).
 - 2026-11-27 — Saving to a user-entered name confirms before
   overwriting: ^K-S/^K-X/^K-D on a nameless buffer prompted for a
   name and then silently clobbered an existing file (the user's
