@@ -223,6 +223,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   (reverse) wraps the ruler's V/dash writes, one per repaint
   (initial + each keystroke's V move), the status line's bold
   unchanged; smoke 7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (06f0c8c).
 
 - 2026-11-28 — Help/info overlays hide the text below them (the
   user's report: a full-screen file kept its lower rows visible

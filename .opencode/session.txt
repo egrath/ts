@@ -2082,3 +2082,14 @@ one per keystroke; the V move forces the repaint, per the
 change tracking). The status line's bold and the warning
 attributes unchanged. Smoke 7/7, the four gates.
 NOT merged - the user's pass.
+
+== 2026-11-29 - rulerinv merged to master ==
+
+The user's pass: "looks great and works perfectly". The
+rulerinv branch fast-forwarded to master (209971f..06f0c8c)
+and pushed. Master now carries: the tab ruler in reverse video
+(uniform), documented in reference.txt's screen description.
+Parked for the next session: the help-screen redesign (80x12
+centered, HELP_PROMPT_ROW 13, the HELP_ROWS loop) - the plan
+file holds the design; its AGENTS.md bucket-list line is step
+zero of that round. The queue is otherwise empty.
