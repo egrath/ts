@@ -2062,3 +2062,23 @@ forwarded to master (624c7bc..6294886) and pushed. Master now
 carries: the overlay help/info screens erase the edit window
 before painting (the text below is hidden while up, back on
 close), vt.py's ED mode 0/1 + EL mode 1. The queue stands empty.
+
+== 2026-11-29 - the ruler in reverse video (branch "rulerinv") ==
+
+The maintainer's quick feature: the tab ruler (rulerwin, screen
+row 2) draws with A_REVERSE, uniform - every character in the
+row inverts. ruler_paint() sets A_REVERSE before the paint and
+restores A_NORMAL before the wnoutrefresh. The blank stretch
+past the R mark stays plain (wclrtoeol fills with the window
+background); the lone overflow-V inverts against it. No ULTRIX
+prototype risk (an attribute macro). The help-redesign round is
+parked for the next session (the plan file holds it; the
+AGENTS.md bucket-list line lands with it).
+
+Verification note: vt.py ignores SGR by design, so the check
+was the RAW pty bytes - SGR 0;7 (reverse) wraps the ruler's
+V/dash writes, x6 for one typing session (the initial paint +
+one per keystroke; the V move forces the repaint, per the
+change tracking). The status line's bold and the warning
+attributes unchanged. Smoke 7/7, the four gates.
+NOT merged - the user's pass.

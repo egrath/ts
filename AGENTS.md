@@ -209,6 +209,21 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-29 — The tab ruler draws in REVERSE video (the
+  maintainer's quick feature, uniform: every character in the
+  row - dashes, bars, L/R marks, the V - inverts): ruler_paint()
+  sets A_REVERSE before the paint and restores A_NORMAL before
+  the wnoutrefresh. The blank stretch past the R mark stays
+  plain - wclrtoeol fills with the window background, not the
+  transient attribute - so the V drawn alone on that stretch
+  (the overflow case) inverts against a plain row. A_REVERSE is
+  a standard curses attribute macro on all four platforms (no
+  ULTRIX prototype gap); the flicker round's change tracking and
+  leaveok are untouched. Verified: the raw pty bytes - SGR 0;7
+  (reverse) wraps the ruler's V/dash writes, one per repaint
+  (initial + each keystroke's V move), the status line's bold
+  unchanged; smoke 7/7, the four gates.
+
 - 2026-11-28 — Help/info overlays hide the text below them (the
   user's report: a full-screen file kept its lower rows visible
   under ^J/^K-I - "it confuses the user"): the overlays painted

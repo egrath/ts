@@ -742,7 +742,10 @@ static void disp_page (int x_top, int x_bot)
  *     blank stretch past the R mark when the cursor is beyond it.
  *     Shows the VISIBLE columns (starting at scr_ybeg), so
  *     the tab stops stay at their true positions under horizontal
- *     scrolling.
+ *     scrolling. The ruler draws in REVERSE video (A_REVERSE for
+ *     the characters; the cleared blank stretch past the R mark
+ *     stays plain - wclrtoeol fills with the window background,
+ *     not the current attribute).
  * returns:
  *     Nothing.
  * parameters:
@@ -775,6 +778,7 @@ static void ruler_paint (void)
 	last_cols = COLS;
 	last_marg = rt_marg;
 
+	wattrset (rulerwin, A_REVERSE);	/* The ruler draws in reverse video */
 	wmove (rulerwin, 0, 0);
 	wclrtoeol (rulerwin);
 	/* The ruler ends at the R mark: with a right margin set, nothing
@@ -817,6 +821,7 @@ static void ruler_paint (void)
 		wmove (rulerwin, 0, txt_y - scr_ybeg);
 		waddch (rulerwin, (chtype) 'V');
 	}
+	wattrset (rulerwin, A_NORMAL);
 	wnoutrefresh (rulerwin);
 }
 /* #######################################################################
