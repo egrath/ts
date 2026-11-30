@@ -12,6 +12,7 @@ UNAME   = $(shell uname -s)
 ifeq ($(UNAME), ULTRIX)
 	CC = gcc
 	CFLAGS += -DULTRIX
+	LFLAGS = -lcursesX
 endif
 #
 # Target Directory for "make install"

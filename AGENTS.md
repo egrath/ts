@@ -210,6 +210,34 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-11-30 — ULTRIX links against cursesX with two shims (the
+  maintainer's report from the ULTRIX hardware: the Makefile
+  linked -lncurses everywhere, and -lcursesX then left ungetch
+  and curs_set undefined - cursesX.a does not IMPLEMENT them;
+  the ts.h prototypes made the COMPILE pass since the DEL-key/
+  flicker rounds, but prototypes create no symbols). Fix 1: the
+  Makefile's ULTRIX block sets LFLAGS = -lcursesX (the override
+  point still wins). Fix 2: display.c carries local ULTRIX
+  shims - ungetch() pushes onto a LIFO stack that wait_key()
+  serves first (key_scan's ESC-sequence peek is the only
+  producer, k_key's first wait_key the only consumer - no other
+  reader can race the pushback; the bytes are already keypad-
+  translated), and curs_set() is a documented no-op (DEC's
+  curses has no cursor-visibility control - the same limitation
+  class as terminals without civis; the callers ignore the
+  return). The termcap vi/ve implementation was considered and
+  SHELVED (the ULTRIX flicker was never reported; ~30 lines of
+  untested tputs surface for an absent symptom) - a contained
+  follow-up if the flicker shows on the maintainer's VT.
+  Verified: a stub-cursesX.h syntax gate on macOS (a minimal
+  DEC-shaped header - the has-list, the types, the macros,
+  stdio pulled in, COLS/LINES, getyx - lets all five sources
+  compile clean under -DULTRIX with the strict flags; the
+  first stub attempt via ncurses's header failed on the macro
+  clashes, which is what a REAL DEC header avoids); the four
+  gates + smoke 7/7 on the normal paths. The link itself is
+  the maintainer's hardware pass.
+
 - 2026-11-30 — The help screens redesigned (the maintainer's
   texts, authored in /Users/egon/Nextcloud as main/q/k/o.txt,
   12 rows each, hand-aligned for 80 columns): the editable
@@ -1024,10 +1052,17 @@ cursor clamps at the marker start and nothing can be written behind it.
   original; a FAT-safe temp name is a possible future item.
 
 - **ULTRIX build quirks** (compiles and links with gcc on real ULTRIX
-  hardware): cursesX.h declares `wgetch`/`wmove`/etc. but NOT
+  hardware): the Makefile's ULTRIX block links `-lcursesX` (DEC's
+  extended curses; ncurses is not used there). cursesX.h declares
+  `wgetch`/`wmove`/etc. but NOT
   `wrefresh`/`wattrset`/`wclrtoeol`/`wnoutrefresh`/`doupdate`/`curs_set`/
   `nodelay`/`ungetch`/`leaveok` — ts.h prototypes them under
-  `#ifdef ULTRIX`. It also has no color API (mono
+  `#ifdef ULTRIX`. cursesX.a additionally does not IMPLEMENT
+  `ungetch` and `curs_set` — display.c carries local shim
+  definitions (`#ifdef ULTRIX`): a LIFO pushback stack served by
+  `wait_key()` (key_scan's ESC-peek is the only producer) and a
+  no-op cursor call (the documented no-cursor-hiding limitation).
+  It also has no color API (mono
   build) and no `KEY_SLEFT`/`KEY_SRIGHT`/`KEY_SUSPEND`/`KEY_HELP`/
   `KEY_SFIND` codes (emulated, dead cases). More missing declarations
   may surface — same one-line fix pattern. Runtime-verified by the

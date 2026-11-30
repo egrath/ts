@@ -130,6 +130,61 @@ char abandon (void)
 	}
 	return (c);
 }
+#ifdef ULTRIX
+/* ================ ULTRIX cursesX compatibility shims =================== */
+/* DEC's libcursesX.a implements neither ungetch nor curs_set (the
+ * prototypes live in ts.h). TextStar needs exactly two behaviors:
+ * the ESC-sequence peek pushback (key_scan) and the cursor-
+ * visibility bracket around display()'s update. */
+
+static int ustack[8];			/* The ungetch pushback (LIFO) */
+static int ucount = 0;
+
+/* #######################################################################
+ * int ungetch (int c)
+ * purpose:
+ *     The ULTRIX cursesX compatibility shim: push one key code back
+ *     onto TextStar's own LIFO stack; wait_key() serves it before
+ *     reading the terminal. key_scan's ESC-sequence peek pushes up
+ *     to three bytes back and the menu's first wait_key() consumes
+ *     them.
+ * returns:
+ *     OK, or ERR when the stack is full.
+ * parameters:
+ *     int c: the key code (already keypad-translated).
+ * notes:
+ *     The pushback can only pend between key_scan's ESC peek and
+ *     the menu's first read - no other reader can race it.
+ * ####################################################################### */
+int ungetch (int c)
+{
+	if (ucount >= 8)
+	{
+		return (ERR);
+	}
+	ustack[ucount++] = c;
+	return (OK);
+}
+
+/* #######################################################################
+ * int curs_set (int mode)
+ * purpose:
+ *     The ULTRIX cursesX compatibility shim: DEC's curses has no
+ *     cursor-visibility control, so this is a documented no-op -
+ *     the same limitation class as terminals without the civis
+ *     capability.
+ * returns:
+ *     OK always (the callers ignore the return in any case).
+ * parameters:
+ *     int mode: 0 = invisible, 1 = visible (ignored).
+ * ####################################################################### */
+int curs_set (int mode)
+{
+	(void) mode;
+	return (OK);
+}
+#endif
+
 /* #######################################################################
  * int wait_key (void)
  * purpose:
@@ -140,10 +195,17 @@ char abandon (void)
  *     None.
  * notes:
  *     The two-key menus (^Q/^K/^O) take their second key here so the
- *     help-window repaint does not steal focus.
+ *     help-window repaint does not steal focus. On ULTRIX the
+ *     ungetch() pushback stack is served first.
  * ####################################################################### */
 int wait_key (void)
 {
+#ifdef ULTRIX
+	if (ucount > 0)				/* The ungetch pushback first */
+	{
+		return (ustack[--ucount]);
+	}
+#endif
 	return (wgetch (promptwin));
 }
 /* #######################################################################

@@ -2144,3 +2144,29 @@ workflow), the HELPWIDTH 80 centered block, the HELP_ROWS loop,
 HELP_PROMPT_ROW 13 shared by the help tables and ^K-I, the
 unified "Press any key" prompts, the bold keys. The queue
 stands empty.
+
+== 2026-11-30 - the ULTRIX cursesX link + the shims (branch "ultrixlink") ==
+
+The maintainer's ULTRIX report: 1) the Makefile must link
+-lcursesX (it linked -lncurses everywhere); 2) cursesX.a does
+not IMPLEMENT ungetch/curs_set - the ts.h prototypes made the
+compile pass (since the DEL-key/flicker rounds) but prototypes
+create no symbols.
+
+Fix: the Makefile's ULTRIX block sets LFLAGS = -lcursesX;
+display.c carries #ifdef ULTRIX shims: ungetch = a LIFO pushback
+stack (ustack[8]) served FIRST by wait_key() (the producer =
+key_scan's ESC-peek, up to 3 bytes; the consumer = k_key's
+first wait_key - no race), curs_set = a documented no-op (the
+maintainer chose the no-op over the shelved termcap vi/ve
+implementation - the ULTRIX flicker was never reported).
+
+Verification on macOS: a minimal DEC-shaped stub cursesX.h
+(the has-list + the types/macros + stdio + COLS/LINES +
+getyx/mvwaddch/mvwdelch + the KEY_* codes) lets all five
+sources compile -fsyntax-only clean under -DULTRIX with the
+strict flags; the first attempt (ts.h's prototypes vs
+ncurses's MACROS: wattron/touchwin/waddstr) exploded - the
+stub must have the REAL cursesX.h shape. The link itself =
+the maintainer's hardware pass. Smoke 7/7, the four gates.
+NOT merged - the user's pass.

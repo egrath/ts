@@ -34,7 +34,9 @@
 #include <cursesX.h>
 /* ULTRIX cursesX.h declares almost nothing: initscr/newwin/subwin/newpad,
  * longname/erasechar/killchar, wgetch/newterm - plus macros. Everything
- * else TextStar calls is prototyped here. */
+ * else TextStar calls is prototyped here - except ungetch and curs_set,
+ * which cursesX.a does not IMPLEMENT either: display.c carries local
+ * shim definitions for both (the pushback stack + the cursor no-op). */
 extern int beep (void);
 extern int delwin (WINDOW *);
 extern int endwin (void);
