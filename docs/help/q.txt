@@ -1,0 +1,12 @@
+                                QUICK MENU HELP
+                                
+     CURSOR             SEARCHING           MODE                ERASE
+ `^QS` start of line  `^QF` find            `^QP` paste/indent    `^QY` line
+ `^QD` end of line    `^QA` replace         `^QV` ins./overwr.
+ `^QR` beg. of doc
+ `^QC` end of doc
+ `^QI` line number
+
+
+
+

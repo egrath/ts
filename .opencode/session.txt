@@ -2093,3 +2093,33 @@ Parked for the next session: the help-screen redesign (80x12
 centered, HELP_PROMPT_ROW 13, the HELP_ROWS loop) - the plan
 file holds the design; its AGENTS.md bucket-list line is step
 zero of that round. The queue is otherwise empty.
+
+== 2026-11-30 - the help screens redesigned (branch "helptab") ==
+
+The maintainer authored the new screens in Nextcloud
+(main/q/k/o.txt, 12 rows, hand-aligned for 80 columns). The
+round: the sources moved into the tree (docs/help/) WITH the
+backquote bold markup added mechanically to the command keys
+(^X/^Qx/^Kx/^Ox/BS,DEL/^^; the K/Q/O info line plain - the
+maintainer's spec), and a portable idempotent generator
+(docs/help/regen.sh: sh + POSIX awk) splices them into
+display.c's marked region - the maintenance workflow is: edit
+the .txt, run the script, build.
+
+Machinery: HWIDTH/the per-line [bracket] centering retired
+(the hand alignment is the design); help_line paints each row
+as-is at the HELPWIDTH(80) centered origin; do_help = one of
+four static char* tables + a HELP_ROWS(12) loop (NULL rows
+allowed); HELP_PROMPT_ROW 13 (screen row 16) shared by the
+help tables and ^K-I. Runtime file-reading rejected (one
+binary on DOS/ULTRIX; no build-time tool deps).
+
+Gotchas: -Werror=-Wcomment fires on "*.txt" inside block
+comments (says "the docs/help text files"); the awk splice
+doubled the marker until the rules carried `next`.
+
+Grid: the 5-screen vt.py replay (the content at rows 3-13/14,
+row 15 blank, the prompt on 16 for ALL five including ^K-I,
+the rows below blank on a 30-line file); the bold scope via
+the raw SGR bytes (the 20 keys bold, the K/Q/O line plain);
+smoke 7/7; the four gates. NOT merged - the user's pass.

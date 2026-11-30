@@ -1,0 +1,12 @@
+                              BLOCK/FILE MENU HELP
+
+     SAVE               BLOCK               FILE                MISC
+ `^KS` save, resume   `^KB` mark begin      `^KF` file mode       `^K!` shell execute
+ `^KX` save, exit     `^KK` mark end        `^KL` load new
+ `^KD` save, load     `^KC` copy            `^KN` change name
+ `^KQ` quit           `^KV` move            `^KI` information
+                    `^KH` hide
+                    `^KY` erase
+                    `^KR` read from file
+                    `^KW` write to file
+

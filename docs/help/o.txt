@@ -1,0 +1,12 @@
+                               ONSCREEN MENU HELP
+
+     MARGINS/TAB        DISPLAY
+ `^OT` tab width      `^OD` show symbols
+ `^OR` right margin   `^OL` refresh
+ `^OX` margin release
+
+
+
+
+
+

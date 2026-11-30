@@ -30,6 +30,7 @@ auto-indent on RETURN and ^N, HOME/END line keys.
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
 | `docs/reference.txt` | User-facing command reference (all keys and menus). **Keep this current**: every new or changed command goes in here |
+| `docs/help/` | The help-screen sources (`main/q/k/o.txt`, 12 rows, hand-aligned for 80 columns, backquote = bold) + `regen.sh`, which regenerates display.c's marked table block — edit the `.txt`, run the script, build |
 | `_original/sue07i.tgz` | Pristine 0.7i sources, reference only |
 
 Object files and the executable are built into `build/` (UNIX) and
@@ -208,6 +209,34 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-11-30 — The help screens redesigned (the maintainer's
+  texts, authored in /Users/egon/Nextcloud as main/q/k/o.txt,
+  12 rows each, hand-aligned for 80 columns): the editable
+  sources now live IN THE TREE (docs/help/*.txt, with the
+  backquote bold markup added to the command keys - ^X/^Qx/^Kx/
+  ^Ox/BS,DEL/^^ - and the K/Q/O info line plain, per the
+  maintainer) and a portable generator (docs/help/regen.sh, sh +
+  POSIX awk, idempotent) splices them into display.c's marked
+  region. The maintainer edits the .txt, runs the script, builds
+  - no C-string editing. Machinery: HWIDTH (78) retired, the
+  per-line [bracket] centering gone (the hand alignment IS the
+  design) - help_line paints each row as-is at the fixed
+  HELPWIDTH (80) block origin, centered horizontally; do_help
+  selects one of four static char * tables and paints them with
+  a HELP_ROWS (12) loop (NULL rows allowed). HELP_PROMPT_ROW 13
+  (screen row 16): content, one blank row, the prompt - the
+  same shared row for the help tables and the ^K-I info screen.
+  The screens' content rows end at row 13/14 (screen), the
+  prompt at 16. The runtime file-reading alternative was
+  rejected (DOS/ULTRIX ship one binary; no build-time tool
+  dependencies - the ULTRIX make stands). -Wcomment lesson: the
+  glob "*.txt" inside a block comment is "/**" - say "the
+  docs/help text files". Verified: the 5-screen vt.py grid
+  (the content at rows 3-13/14, row 15 blank, the prompt on 16
+  for all five including ^K-I, the rows below blank on a
+  30-line file), the bold scope via the raw SGR bytes (the 20
+  keys bold, the K/Q/O line plain), smoke 7/7, the four gates.
 
 - 2026-11-29 — The tab ruler draws in REVERSE video (the
   maintainer's quick feature, uniform: every character in the

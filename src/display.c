@@ -990,43 +990,72 @@ void display (void)
 
 /* ================= HELP SCREEN DEFINITIONS & ROUTINES ================== */
 
-#define HWIDTH 78
+/* The help screens' geometry: a fixed HELPWIDTH x HELP_ROWS block,
+ * horizontally centered (the screens are authored for 80 columns
+ * in the docs/help text files; regenerate the tables below with
+ * sh docs/help/regen.sh). */
+#define HELPWIDTH 80
+#define HELP_ROWS 12
 
-/* Primary help screen */
-#define CP0 " CURSOR MOVEMENT    SCROLLING      DELETING           OTHER COMMANDS          "
-#define CP1 "   `^E`    `^F`=word   `^W`=back       `Del`,`Backspace`   `^U`=undo        `^P`=enter code "
-#define CP2 " `^S`  `^D`     right  `^Z`=forward      =char left    `^N`=insert line                 "
-#define CP3 "   `^X`    `^A`=word   `^R`=page back  `^G`=char right   `^L`=find or replace next      "
-#define CP4 "or `arrow`    left   `^C`=page fwd   `^T`=word right   `^B`=reform paragraph          "
-#define CP5 "  `keys`                           `^Y`=whole line   `^^`=change case               "
-#define CP6 "[ MENU KEYS: `^K or ESC`=block/file, `^Q`=quick, `^O`=onscreen ]"
+/* === HELP TABLES: generated from the docs/help text files === */
+#define CP0 "                                   MAIN HELP"
+#define CP1 ""
+#define CP2 "     CURSOR             SCROLL              ERASE               MISC"
+#define CP3 "  `^E` up              `^W` up               `^G` char right       `^N` ins. line"
+#define CP4 "  `^X` down            `^Z` down         `BS,DEL` char left        `^L` find/rep. next"
+#define CP5 "  `^S` left            `^R` up screen        `^T` word             `^B` reformat"
+#define CP6 "  `^D` right           `^C` down screen      `^Y` line             `^P` ins. symbol"
+#define CP7 "  `^A` word left                           `^U` unerase          `^^` change case"
+#define CP8 "  `^F` word right"
+#define CP9 ""
+#define CP10 "     For further help, press K for block/file, Q for quick, O for onscreen."
+#define CP11 ""
+#define CQ0 "                                QUICK MENU HELP"
+#define CQ1 "                                "
+#define CQ2 "     CURSOR             SEARCHING           MODE                ERASE"
+#define CQ3 " `^QS` start of line  `^QF` find            `^QP` paste/indent    `^QY` line"
+#define CQ4 " `^QD` end of line    `^QA` replace         `^QV` ins./overwr."
+#define CQ5 " `^QR` beg. of doc"
+#define CQ6 " `^QC` end of doc"
+#define CQ7 " `^QI` line number"
+#define CQ8 ""
+#define CQ9 ""
+#define CQ10 ""
+#define CQ11 ""
+#define CB0 "                              BLOCK/FILE MENU HELP"
+#define CB1 ""
+#define CB2 "     SAVE               BLOCK               FILE                MISC"
+#define CB3 " `^KS` save, resume   `^KB` mark begin      `^KF` file mode       `^K!` shell execute"
+#define CB4 " `^KX` save, exit     `^KK` mark end        `^KL` load new"
+#define CB5 " `^KD` save, load     `^KC` copy            `^KN` change name"
+#define CB6 " `^KQ` quit           `^KV` move            `^KI` information"
+#define CB7 "                    `^KH` hide"
+#define CB8 "                    `^KY` erase"
+#define CB9 "                    `^KR` read from file"
+#define CB10 "                    `^KW` write to file"
+#define CB11 ""
+#define CO0 "                               ONSCREEN MENU HELP"
+#define CO1 ""
+#define CO2 "     MARGINS/TAB        DISPLAY"
+#define CO3 " `^OT` tab width      `^OD` show symbols"
+#define CO4 " `^OR` right margin   `^OL` refresh"
+#define CO5 " `^OX` margin release"
+#define CO6 ""
+#define CO7 ""
+#define CO8 ""
+#define CO9 ""
+#define CO10 ""
+#define CO11 ""
+/* === END HELP TABLES === */
 
-/* Quick help screen */
-#define CQ0 "     QUICK MOVEMENT            SEARCHING                 DELETING             "
-#define CQ1 " `^Q-R`=go to top of file        `^Q-F`=find         `^Q-Y`=erase to end of line    "
-#define CQ2 " `^Q-C`=go to end of file        `^Q-A`=replace                                   "
-#define CQ3 " `^Q-S`=go to start of line      MODE                                           "
-#define CQ4 " `^Q-D`=go to end of line        `^Q-V`=insert mode                             "
-#define CQ5 " `^Q-I`=go to line number        `^Q-P`=paste mode                              "
-#define CQ6 "                                                                                "
-
-/* Block help screen */
-#define CB0 "      SAVE/EXIT                 BLOCKS                    FILES               "
-#define CB1 " `^K-S`=save & resume       `^K-B`=begin  `^K-K`=end      `^K-F`=change file mode     "
-#define CB2 " `^K-X`=save & exit         `^K-C`=copy   `^K-V`=move     `^K-L`=load new file        "
-#define CB3 " `^K-Q`=quit                `^K-Y`=erase  `^K-H`=hide     `^K-N`=change file name     "
-#define CB4 " `^K-D`=save & load new     `^K-W`=write to file        `^K-I`=file information   "
-#define CB5 " `^K-!`=shell escape        `^K-R`=read in a file                                 "
-#define CB6 "[ `ESC` key may be substituted for `control-K` ]"
-
-/* Onscreen help screen */
-#define CO0 "              MARGINS & TABS                          SCREEN DISPLAY          "
-#define CO1 "           `^O-X`=margin release                  `^O-D`=control code display     "
-#define CO2 "           `^O-R`=set right margin                `^O-L`=refresh screen.          "
-#define CO3 "           `^O-T`=set hard tab spacing                                            "
-#define CO4 "                                                                              "
-#define CO5 "                                                                              "
-#define CO6 "                                                                              "            "           "
+static char *cp_tab[HELP_ROWS] = { CP0, CP1, CP2, CP3, CP4, CP5, CP6,
+	CP7, CP8, CP9, CP10, CP11 };
+static char *cq_tab[HELP_ROWS] = { CQ0, CQ1, CQ2, CQ3, CQ4, CQ5, CQ6,
+	CQ7, CQ8, CQ9, CQ10, CQ11 };
+static char *cb_tab[HELP_ROWS] = { CB0, CB1, CB2, CB3, CB4, CB5, CB6,
+	CB7, CB8, CB9, CB10, CB11 };
+static char *co_tab[HELP_ROWS] = { CO0, CO1, CO2, CO3, CO4, CO5, CO6,
+	CO7, CO8, CO9, CO10, CO11 };
 
 /* #######################################################################
  * void xw_printw (WINDOW *xwindow, char *string1, ...)
@@ -1083,10 +1112,12 @@ void xw_printw (WINDOW *xwindow, char *string1, ...)
 /* #######################################################################
  * static void help_line (WINDOW *hwindow, int row, char *hline)
  * purpose:
- *     Paint one help-screen line: clear the row, then print the line
- *     centered - lines starting with '[' are centered within the
- *     help block (their true width), the table lines at the standard
- *     HWIDTH block offset.
+ *     Paint one help-screen line AS-IS at the help block's origin:
+ *     the lines are hand-aligned in the docs/help text sources
+ *     (leading spaces are part of the design) and must not be
+ *     re-centered. The block is HELPWIDTH wide, centered in the
+ *     terminal; the backquote markup inside hline renders bold via
+ *     xw_printw.
  * returns:
  *     Nothing.
  * parameters:
@@ -1094,35 +1125,19 @@ void xw_printw (WINDOW *xwindow, char *string1, ...)
  *     int row: 0-based row in that window.
  *     char *hline: the text (NULL is ignored).
  * notes:
- *     The bracket lines carry no hand padding; their real width is
- *     strlen() minus the backquotes (xw_printw consumes those as
- *     highlight toggles).
+ *     No per-row clear: the timed overlay werases the whole window
+ *     before the table paints, and the dead helpwin path repaints
+ *     the identical block.
  * ####################################################################### */
 static void help_line (WINDOW *hwindow, int row, char *hline)
 {
 	int	off;
-	int	width;
-	char	*p;
 
 	if (hline == NULL)
 	{
 		return;
 	}
-	off = HWIDTH < COLS ? (COLS - HWIDTH) / 2 : 0;
-	if (hline[0] == '[')
-	{
-		width = strlen (hline);
-		for (p = hline; *p != '\0'; p++)
-		{
-			if (*p == '`')
-			{
-				width--;
-			}
-		}
-		off += (HWIDTH - width) / 2;
-	}
-	wmove (hwindow, row, 0);
-	wclrtoeol (hwindow);
+	off = COLS > HELPWIDTH ? (COLS - HELPWIDTH) / 2 : 0;
 	wmove (hwindow, row, off);
 	xw_printw (hwindow, hline, NULL, NULL, NULL);
 }
@@ -1141,7 +1156,9 @@ static void help_line (WINDOW *hwindow, int row, char *hline)
  *     WINDOW *hwindow: the window to paint into (helpwin for the
  *     persistent top help, editwin for the timed menus).
  * notes:
- *     Centers the HWIDTH-wide text on wider terminals. On the persistent
+ *     The tables are generated from the docs/help text files (12
+ *     rows each, authored for 80 columns); each row paints as-is
+ *     at the centered HELPWIDTH block origin. On the persistent
  *     helpwin the separator follows helplines; the alarm() timeout of
  *     the timed menus re-enters this via the alarm_*_hlp trampolines.
  *     The timed overlay erases the whole window first: while a help
@@ -1152,47 +1169,21 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 {
 	chtype	ULchar = ACS_HLINE;	/* From curses.h */
 	int		i;
-	char	*hline0, *hline1, *hline2, *hline3, *hline4, *hline5, *hline6;
-
-	hline0 = hline1 = hline2 = hline3 = hline4 = hline5 = hline6 = NULL;
+	char	**tab;
 
 	switch (helprequest)
 	{
 	case PRIMARY:
-		hline0 = CP0;
-		hline1 = CP1;
-		hline2 = CP2;
-		hline3 = CP3;
-		hline4 = CP4;
-		hline5 = CP5;
-		hline6 = CP6;
+		tab = cp_tab;
 		break;
 	case QUICK:
-		hline0 = CQ0;
-		hline1 = CQ1;
-		hline2 = CQ2;
-		hline3 = CQ3;
-		hline4 = CQ4;
-		hline5 = CQ5;
-		hline6 = CQ6;
+		tab = cq_tab;
 		break;
 	case BLOCK:
-		hline0 = CB0;
-		hline1 = CB1;
-		hline2 = CB2;
-		hline3 = CB3;
-		hline4 = CB4;
-		hline5 = CB5;
-		hline6 = CB6;
+		tab = cb_tab;
 		break;
 	case ONSCREEN:
-		hline0 = CO0;
-		hline1 = CO1;
-		hline2 = CO2;
-		hline3 = CO3;
-		hline4 = CO4;
-		hline5 = CO5;
-		hline6 = CO6;
+		tab = co_tab;
 		break;
 	default:
 		warning ("error: internal error ");
@@ -1209,13 +1200,10 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 		werase (hwindow);	/* The overlay hides ALL text */
 	}
 
-	help_line (hwindow, 0, hline0);
-	help_line (hwindow, 1, hline1);
-	help_line (hwindow, 2, hline2);
-	help_line (hwindow, 3, hline3);
-	help_line (hwindow, 4, hline4);
-	help_line (hwindow, 5, hline5);
-	help_line (hwindow, 6, hline6);
+	for (i = 0; i < HELP_ROWS; i++)
+	{
+		help_line (hwindow, i, tab[i]);
+	}
 
 	helpstate = helprequest;	/* Global flag */
 

@@ -248,10 +248,14 @@ the last line.
 
 Help
 ----
-^J      Help. The main menu offers: ^Q quick commands, ^K block and
-        file commands, ^O onscreen commands, RETURN back to text.
-        While a help or info screen is up, the edit text below it
-        is hidden; it reappears when the screen closes.
+Help
+----
+^J      Help. The main menu offers: K for block and file commands,
+        Q for quick commands, O for onscreen commands, RETURN back
+        to text. The screens are a fixed 80x12 block, centered
+        horizontally: the table, one blank row, then the prompt
+        row. While a help or info screen is up, the edit text below
+        it is hidden; it reappears when the screen closes.
         With the persistent help window on, the ^Q/^K/^O menus show
         their help there; on UNIX it disappears after 2 seconds when
         a menu key is not struck
