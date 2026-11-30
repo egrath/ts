@@ -2123,3 +2123,12 @@ row 15 blank, the prompt on 16 for ALL five including ^K-I,
 the rows below blank on a 30-line file); the bold scope via
 the raw SGR bytes (the 20 keys bold, the K/Q/O line plain);
 smoke 7/7; the four gates. NOT merged - the user's pass.
+
+== 2026-11-30 - the ^J prompt unified (helptab follow-up) ==
+
+The maintainer: the ^J menu's prompt also becomes "Press any
+key" (the sub-help screens' wording) - the main screen's "For
+further help, press K/Q/O" line already tells the user what to
+press. One string in command.c; verified via vt.py (row 16 =
+"Press any key", the old wording gone), smoke 7/7. Committed to
+the still-open helptab branch - one hardware pass for the round.

@@ -237,6 +237,11 @@ cursor clamps at the marker start and nothing can be written behind it.
   for all five including ^K-I, the rows below blank on a
   30-line file), the bold scope via the raw SGR bytes (the 20
   keys bold, the K/Q/O line plain), smoke 7/7, the four gates.
+  Follow-up (the same round): the ^J menu's prompt unified to
+  "Press any key" like the sub-help screens - the main screen's
+  "For further help" line already names the options; the wording
+  round's "Press a MENU key..." phrasing retired before the
+  round's merge.
 
 - 2026-11-29 — The tab ruler draws in REVERSE video (the
   maintainer's quick feature, uniform: every character in the
