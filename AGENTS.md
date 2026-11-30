@@ -242,6 +242,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   "For further help" line already names the options; the wording
   round's "Press a MENU key..." phrasing retired before the
   round's merge.
+  Runtime-verified by the maintainer; merged to master (3131f8b).
 
 - 2026-11-29 — The tab ruler draws in REVERSE video (the
   maintainer's quick feature, uniform: every character in the

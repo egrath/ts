@@ -2132,3 +2132,15 @@ further help, press K/Q/O" line already tells the user what to
 press. One string in command.c; verified via vt.py (row 16 =
 "Press any key", the old wording gone), smoke 7/7. Committed to
 the still-open helptab branch - one hardware pass for the round.
+
+== 2026-11-30 - helptab merged to master ==
+
+The user's pass; the docs sweep clean (no stale Strike/Press-a-
+MENU/HWIDTH/hline references; the historical row-11 entry stays
+verbatim). The helptab branch fast-forwarded to master
+(0685afe..3131f8b) and pushed. Master now carries: the 12-row
+help screens (docs/help/*.txt + regen.sh - the edit/run/build
+workflow), the HELPWIDTH 80 centered block, the HELP_ROWS loop,
+HELP_PROMPT_ROW 13 shared by the help tables and ^K-I, the
+unified "Press any key" prompts, the bold keys. The queue
+stands empty.
