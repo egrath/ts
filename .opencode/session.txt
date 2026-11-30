@@ -2170,3 +2170,13 @@ ncurses's MACROS: wattron/touchwin/waddstr) exploded - the
 stub must have the REAL cursesX.h shape. The link itself =
 the maintainer's hardware pass. Smoke 7/7, the four gates.
 NOT merged - the user's pass.
+
+== 2026-11-30 - ultrixlink merged to master ==
+
+The user's pass: "built and ran successfully on ULTRIX". The
+ultrixlink branch fast-forwarded to master (9fc1684..ad0c80d)
+and pushed. Master now carries: the cursesX link on ULTRIX
+(-lcursesX in the Makefile's ULTRIX block) and the display.c
+shims (ungetch's LIFO pushback served by wait_key; curs_set's
+no-op). The known-issues ULTRIX bullet is current. The queue
+stands empty.

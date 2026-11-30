@@ -237,6 +237,8 @@ cursor clamps at the marker start and nothing can be written behind it.
   clashes, which is what a REAL DEC header avoids); the four
   gates + smoke 7/7 on the normal paths. The link itself is
   the maintainer's hardware pass.
+  Runtime-verified by the maintainer (built and ran on real
+  ULTRIX); merged to master (ad0c80d).
 
 - 2026-11-30 — The help screens redesigned (the maintainer's
   texts, authored in /Users/egon/Nextcloud as main/q/k/o.txt,
