@@ -237,6 +237,8 @@ cursor clamps at the marker start and nothing can be written behind it.
   bytes WITHOUT the marker - the bug gave 8), the normal-line
   ^Y unchanged (the newline still eaten), the marker-line ^Y
   refusal; smoke 7/7, the DOS build, the four gates.
+  Runtime-verified by the maintainer (the 386/MS-DOS pass);
+  merged to master (d0525c3).
 
 - 2026-12-01 — The DOS build re-enables the hardware line-ops
   (the 386 sluggishness discussion): the 2026-11-24 desync fix

@@ -2273,3 +2273,12 @@ the display keeps [EOF] after ^Y; ^U + save = 3 bytes (the
 bug: 8 with the marker as text); the normal-line ^Y
 unchanged. Smoke 7/7, the DOS build, the four gates. NOT
 merged - the user's pass.
+
+== 2026-12-01 - dosspeed merged to master ==
+
+The user's pass: "looks good". The dosspeed branch fast-
+forwarded to master (f6bb496..d0525c3) and pushed. Master now
+carries: the DOS hardware line-ops (the 386 speed fix), the
+del_line marker-eat fix (the platform-independent regression),
+the dtoeos row fix. The -3/-s re-trial stays the one pending
+idea. The queue stands empty.
