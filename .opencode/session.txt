@@ -2220,3 +2220,9 @@ raw pty bold-scan on both shapes ([EOF] the only bold segment,
 the text plain), smoke 7/7, the four gates. NOT merged - the
 user's pass. (The findopt branch was merged to master first,
 per the maintainer's instruction.)
+
+== 2026-12-01 - eofbold merged to master ==
+
+The user's pass: "works". The eofbold branch fast-forwarded to
+master (62a297e..cae3dc9) and pushed. Master now carries: the
+[EOF] marker in bold (EOF_VIDEO). The queue stands empty.
