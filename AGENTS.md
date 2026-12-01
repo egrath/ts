@@ -210,6 +210,34 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — The DOS build re-enables the hardware line-ops
+  (the 386 sluggishness discussion): the 2026-11-24 desync fix
+  disabled winsertln/wdeleteln GLOBALLY, but the desync was an
+  NCURSES doupdate bug - PDCurses' DOS backend writes video RAM
+  directly and its hardware line ops are a reliable VGA memmove.
+  On a 16-25 MHz 386 every scroll/insert/delete repainted the
+  affected region cell-by-cell (~20-80 ms) where the VGA shift
+  costs ~1-2 ms - VDE-class speed comes exactly from not paying
+  that. Fix: the four display() cases (dtoeos/dinsln/dscrlup/
+  dscrldn) take #ifdef DOS branches - the wdeleteln/winsertln
+  hardware ops on DOS, the virtual-screen repaints everywhere
+  else (the desync fix stands; the platform-trio guard keeps it
+  rule-compliant). dinsln's DOS branch: winsertln FIRST (the
+  shift), then the two-row paint (the line above + the new
+  line) - the tail repaint drops out. The proposed display()
+  early-out was ANALYZED AND DROPPED: the curs_set(0)/(1) pair
+  cannot be skipped on the common paths (the mid-write cursor
+  travel it prevents applies to the status/ruler cells too -
+  the flicker round's own lesson), and skipping the doupdate
+  would strand the terminal cursor on the prompt line after
+  every menu. The -3/-s DOS flags re-trial stays pending (the
+  original hang was the clib getopt bug, since fixed - the
+  flags were never retried after the real fix). Verified: the
+  DOS build links (wmake, ts.exe), the cc/gcc-16/mingw gates +
+  smoke 7/7 (the UNIX paths byte-identical - the #else bodies
+  untouched). The speed verdict + the visual scroll = the
+  maintainer's DOSBox/386 pass.
+
 - 2026-12-01 — The [EOF] marker draws in bold (the maintainer's
   readability request: it should not look like written text):
   the new EOF_VIDEO (A_BOLD) video define in ts.h, forced in

@@ -975,13 +975,23 @@ void display (void)
 
 	case dtoeos:			/* Delete line or redisplay from line down */
 		wmove (editwin, txt_x - scr_xbeg + 1, 0);
-		/* wdeleteln (editwin); */
+#ifdef DOS
+		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift */
+#else
+		/* The ncurses hardware delete desyncs the display at the
+		 * marker boundary: repaint the rows below instead. */
 		disp_page (txt_x, scr_xend);
+#endif
 		break;
 
 	case dinsln:  			/* Insert new line or redisplay from ln. above */
 		wmove (editwin, txt_x - scr_xbeg, 0);
-		/* winsertln (editwin); */
+#ifdef DOS
+		winsertln (editwin);	/* PDCurses: a reliable VGA shift -
+				 * the rows below the new line move
+				 * physically (the ncurses desync does
+				 * not exist on this backend) */
+#endif
 		{
 			char	*p;		/* The new line's first character */
 			char	*above;		/* The line above's last char + 1 */
@@ -1000,12 +1010,14 @@ void display (void)
 			}
 			dsp_line (p, txt_x - scr_xbeg + 1);
 		}
+#ifndef DOS
 		/* The hardware insert-line is disabled (it desyncs the
 		 * display at the marker boundary), so the rows BELOW the
 		 * new line no longer shift physically: repaint the tail.
 		 * Appending at the buffer end leaves this loop empty. */
 		disp_page (txt_x + 1, scr_xend);
 		wnoutrefresh (editwin);
+#endif
 		break;
 
 	case dpage:					/* Display new page */
@@ -1016,14 +1028,20 @@ void display (void)
 
 	case dscrlup:				/* Scroll up */
 		wmove (editwin, 0, 0);
-		/* wdeleteln (editwin); */
+#ifdef DOS
+		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift */
+#else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
+#endif
 		break;
 
 	case dscrldn:				/* Scroll down */
 		wmove (editwin, 0, 0);
-		/* winsertln (editwin); */
+#ifdef DOS
+		winsertln (editwin);	/* PDCurses: a reliable VGA shift */
+#else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
+#endif
 		break;
 
 	case dnothing:

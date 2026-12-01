@@ -2226,3 +2226,26 @@ per the maintainer's instruction.)
 The user's pass: "works". The eofbold branch fast-forwarded to
 master (62a297e..cae3dc9) and pushed. Master now carries: the
 [EOF] marker in bold (EOF_VIDEO). The queue stands empty.
+
+== 2026-12-01 - the DOS hardware line-ops back (branch "dosspeed") ==
+
+The maintainer's "sluggish on a 386" (MS-DOS 6.22, VGA): the
+buffer algorithms are clean (the review), the cost = the
+display path. The 2026-11-24 ncurses-desync fix disabled the
+hardware line-ops GLOBALLY; DOS/PDCurses never had the desync
+(its backend writes VGA memory directly) and paid full
+cell-by-cell repaints for every scroll/insert/delete on the
+386. The round: #ifdef DOS branches in display()'s four cases
+(dtoeos/dinsln/dscrlup/dscrldn) - the wdeleteln/winsertln VGA
+shifts on DOS, the virtual repaints elsewhere.
+
+The early-out idea (skip the curs_set pair on no-change) was
+analyzed and DROPPED: the pair prevents the mid-write cursor
+travel for the status/ruler cells too, and skipping doupdate
+strands the cursor on the prompt line after the menus.
+
+Verified: the wmake DOS build links; the cc/gcc-16/mingw
+gates + smoke 7/7 (the UNIX paths byte-identical). The speed
+verdict = the maintainer's DOSBox/386 pass; the -3/-s re-trial
+(the getopt bug was the original hang's cause) stays pending.
+NOT merged - the user's pass.
