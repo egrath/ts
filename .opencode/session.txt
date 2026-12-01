@@ -2293,3 +2293,10 @@ rename (UNIX block only; a stat failure = a new file = the
 default mode). Grid: 755/644/600 preserved, a new file gets
 the umask default, the content intact. Smoke 7/7, the four
 gates. NOT merged - the user's pass.
+
+== 2026-12-01 - savemode merged to master ==
+
+The user's pass: "works". The savemode branch fast-forwarded
+to master (131e68f..1b9d0ce) and pushed. Master now carries:
+the atomic save's file-mode preservation. The queue stands
+empty.

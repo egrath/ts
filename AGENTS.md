@@ -229,6 +229,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   4-scenario grid (755 -> 755 with the content intact, 644 ->
   644, a new file -> the umask default, 600 -> 600), smoke
   7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (1b9d0ce).
 
 - 2026-12-01 — del_line() no longer deletes the [EOF] marker
   (the maintainer's DOS report: insert lines with RETURN, delete
