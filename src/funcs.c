@@ -489,9 +489,10 @@ int save_fname (void)
  * int find (void)
  * purpose:
  *     Case-independent forward search for the global search string
- *     (sptr) from txt_ptr: for each candidate position, copy as many
- *     bytes as the search string is long into a work buffer, uppercase
- *     both and compare. On a match the cursor (gap) is moved there.
+ *     (sptr) from txt_ptr: for each candidate position, compare the
+ *     bytes in place - uppercased on the fly - against the pre-
+ *     uppercased search string, aborting at the first mismatching
+ *     byte. On a match the cursor (gap) is moved there.
  * returns:
  *     1 when found (cursor on the match, disp_mode = dpages to center
  *     it), 0 when the end of the text is reached.
@@ -499,42 +500,43 @@ int save_fname (void)
  *     None; txt_ptr is the start position and the search string comes
  *     from sptr.
  * notes:
- *     The copy-and-compare keeps the user's text untouched (an older
- *     version uppercased the search string in place). Candidates are
- *     bounded by the user's text: a match can neither reach into the
- *     [EOF] marker nor read past the buffer (an older version read
- *     s_strlen bytes unchecked near txt_end). The search runs forward
- *     from the cursor and never crosses the gap.
+ *     The compare runs in place: the search string is uppercased ONCE
+ *     up front (sup), the text bytes are uppercased individually and
+ *     never modified (an older version copied and uppercased the
+ *     whole candidate first). The first-char prefilter uses sup[0].
+ *     Candidates are bounded by the user's text: a match can neither
+ *     reach into the [EOF] marker nor read past the buffer (an older
+ *     version read s_strlen bytes unchecked near txt_end). The search
+ *     runs forward from the cursor and never crosses the gap.
  * ####################################################################### */
 int find (void)
 {
-	char fbuf[70], *fbufptr;
 	char sup[60];
 	int	s_strlen;
+	int	k;
 
 	s_strlen = strlen (sptr);
 	strcpy (sup, sptr);
 	strtoup (sup);
-	fbufptr = &fbuf[0];
 
 	while (txt_ptr <= txt_end)
 	{
-		/* The candidate must fit in the user's text: a copy near
+		/* The candidate must fit in the user's text: a match near
 		 * txt_end would read the [EOF] marker, the padding and -
 		 * past them - memory that is not ours. */
 		if (txt_end - txt_ptr >= s_strlen &&
-			toupper (*txt_ptr) == toupper (*sptr)) /* 1st chars match */
+			toupper (*txt_ptr) == sup[0]) /* 1st chars match */
 		{
-			/* Copy user's text to work buffer,		*/
-			/*  length of search string or null,	*/
-			/*  whichever comes first: 				*/
-			strncpy (fbufptr, txt_ptr, s_strlen);
-			/* Add our own terminating null: */
-			fbuf[s_strlen] = '\0';
-			/* Case-insensitive search: */
-			strtoup (fbufptr);
-
-			if (strcmp (fbufptr, sup) == 0)
+			/* In-place case-insensitive compare (the search
+			 * string is pre-uppercased): the loop aborts at
+			 * the first mismatching byte - no candidate
+			 * copy, no full-candidate uppercasing. */
+			for (k = 1 ; k < s_strlen &&
+				toupper (txt_ptr[k]) == sup[k] ; k++)
+			{
+				;
+			}
+			if (k >= s_strlen)
 			/* match */
 			{
 				move_ptr ();
