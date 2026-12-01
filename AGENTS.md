@@ -210,6 +210,24 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — find() compares in place (the performance review's
+  findings): the per-candidate copy+strtoup+strcmp three-pass
+  became a single in-place loop that aborts at the first
+  mismatching byte (the search string is uppercased ONCE into
+  sup up front, the text bytes are uppercased individually and
+  never modified), and the first-char prefilter uses sup[0]
+  instead of recomputing toupper(*sptr) per scanned byte. The
+  asymptotics stay O(n*m) - right for the editor's sizes;
+  Boyer-Moore was rejected as over-engineering. The buffers
+  fbuf[70]/sup[60] retire with the copy (the sizing was
+  verified safe while reviewing: s_str[60] caps the search at
+  59 bytes). Verified: the 3-scenario differential vs master's
+  binary (the replace-all "foo/Foo/FOo/fOo" -> "bar bar bar
+  bar", the Y/N skip/change mix -> "foo bar FOo bar", the
+  not-found pass - byte-identical files AND byte-identical
+  vt.py screen replays via the same-named spawn copy), smoke
+  7/7, the four gates.
+
 - 2026-11-30 — ULTRIX links against cursesX with two shims (the
   maintainer's report from the ULTRIX hardware: the Makefile
   linked -lncurses everywhere, and -lcursesX then left ungetch

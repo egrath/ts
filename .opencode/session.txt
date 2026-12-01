@@ -2180,3 +2180,23 @@ and pushed. Master now carries: the cursesX link on ULTRIX
 shims (ungetch's LIFO pushback served by wait_key; curs_set's
 no-op). The known-issues ULTRIX bullet is current. The queue
 stands empty.
+
+== 2026-12-01 - the find() in-place compare (branch "findopt") ==
+
+The performance review (the whole source read) found the code's
+algorithms in good shape - the audit/display rounds fixed the
+big ones; the only real findings were in find(): the per-
+candidate copy+strtoup+strcmp three-pass and the recomputed
+toupper(*sptr). The branch: the single in-place compare
+(aborts at the first mismatch) + the sup[0] prefilter. The
+sizing check while reviewing confirmed NO overflow (s_str[60]
+caps the search at 59 vs fbuf[70]/sup[60]).
+
+Differential verification vs master's binary (a worktree
+build): 3 scenarios (replace-all on "foo Foo FOo fOo", the Y/N
+mix, the not-found pass) - byte-identical files AND vt.py
+screen replays, via the same-named spawn copy (the binary
+copied to one path so the logs compare). Grid lessons: ^Q-A
+wants search AND replacement (the 3rd time this bit - the
+scenario keys were wrong twice before the differential ran).
+Smoke 7/7, the four gates. NOT merged - the user's pass.
