@@ -227,6 +227,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   not-found pass - byte-identical files AND byte-identical
   vt.py screen replays via the same-named spawn copy), smoke
   7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (734521e).
 
 - 2026-11-30 — ULTRIX links against cursesX with two shims (the
   maintainer's report from the ULTRIX hardware: the Makefile

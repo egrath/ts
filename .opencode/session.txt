@@ -2200,3 +2200,10 @@ copied to one path so the logs compare). Grid lessons: ^Q-A
 wants search AND replacement (the 3rd time this bit - the
 scenario keys were wrong twice before the differential ran).
 Smoke 7/7, the four gates. NOT merged - the user's pass.
+
+== 2026-12-01 - findopt merged to master ==
+
+The user's pass; the findopt branch fast-forwarded to master
+(fa35cef..734521e) and pushed. Master now carries: find()'s
+in-place compare (the performance review's findings). The
+eofbold round follows on this pass's instruction.
