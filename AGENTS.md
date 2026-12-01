@@ -210,6 +210,34 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — del_line() no longer deletes the [EOF] marker
+  (the maintainer's DOS report: insert lines with RETURN, delete
+  them with ^Y - the marker could be deleted). NOT a DOS bug:
+  the platform-independent del_line regression from the 2026-11-22
+  empty-buffer round - with the marker now trailing the last line
+  INLINE, the last line has no newline before the marker, the
+  old unbounded hunt (while (*gap_end++ != '\n')) ran THROUGH
+  the marker into the padding, and the clamp then made the
+  marker part of the deletion (the undo save included it; a
+  later ^U restored it AS TEXT). The 1995 model was safe by
+  construction: the marker on its own row made gap_end ==
+  txt_end at BOL and the guard refused - the smoke tests never
+  caught it because they always type a trailing RETURN (the
+  protected shape). Fix: the hunt is bounded by txt_end and the
+  newline eaten only when found - the marker can never enter
+  the deletion range. The DOS attribution corrected: the
+  dosspeed display branches were audited against the 1995
+  original (which ran the hardware ops PLUS corrective
+  repaints) - dtoeos's DOS branch had revived the 1995's
+  vestigial +1 row (harmless in 1995 only because of the
+  repaint) - fixed to the cursor's own row, op only, no
+  repaint (the shift IS the update); the dscrlup/dscrldn/
+  dinsln branches are correct as-is. Verified: ^Y on the
+  inline-marker line (the display keeps [EOF]; ^U restores 3
+  bytes WITHOUT the marker - the bug gave 8), the normal-line
+  ^Y unchanged (the newline still eaten), the marker-line ^Y
+  refusal; smoke 7/7, the DOS build, the four gates.
+
 - 2026-12-01 — The DOS build re-enables the hardware line-ops
   (the 386 sluggishness discussion): the 2026-11-24 desync fix
   disabled winsertln/wdeleteln GLOBALLY, but the desync was an

@@ -1827,8 +1827,10 @@ void del_word (void)
  * purpose:
  *     The ^Y "delete line" command: move to the start of the line
  *     (line_y(1)), extend the gap over the whole line up to and
- *     including its newline (clamped at txt_end), saving the line to
- *     the undo stack first.
+ *     including its newline - the scan is bounded by txt_end, so
+ *     the [EOF] marker (which trails the last line inline when the
+ *     text has no trailing newline) is never part of the deletion,
+ *     saving the line to the undo stack first.
  * returns:
  *     Nothing.
  * parameters:
@@ -1849,10 +1851,18 @@ void del_line (void)
 	if (gap_end < txt_end)
 	{
 		tmp_ptr = gap_end;
-		while (*gap_end++ != '\n');
-		if (gap_end > txt_end)
+		/* The line's bytes only - the hunt is bounded by txt_end:
+		 * with the [EOF] marker trailing the last line INLINE
+		 * there is no newline before the marker, and the old
+		 * unbounded hunt ran through it - the clamp then made
+		 * the marker part of the deletion. */
+		while (gap_end < txt_end && *gap_end != '\n')
 		{
-			gap_end = txt_end;
+			gap_end++;
+		}
+		if (*gap_end == '\n')
+		{
+			gap_end++;		/* Eat the newline */
 		}
 		if (!undel_save (tmp_ptr, gap_end - tmp_ptr, FORWARD))
 		{

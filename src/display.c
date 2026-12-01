@@ -974,9 +974,11 @@ void display (void)
 		break;
 
 	case dtoeos:			/* Delete line or redisplay from line down */
-		wmove (editwin, txt_x - scr_xbeg + 1, 0);
+		wmove (editwin, txt_x - scr_xbeg, 0);
 #ifdef DOS
-		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift */
+		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift -
+				 * at the cursor's own row (the deleted
+				 * line's row); the shift IS the update */
 #else
 		/* The ncurses hardware delete desyncs the display at the
 		 * marker boundary: repaint the rows below instead. */

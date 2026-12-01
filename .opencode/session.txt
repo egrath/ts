@@ -2249,3 +2249,27 @@ gates + smoke 7/7 (the UNIX paths byte-identical). The speed
 verdict = the maintainer's DOSBox/386 pass; the -3/-s re-trial
 (the getopt bug was the original hang's cause) stays pending.
 NOT merged - the user's pass.
+
+== 2026-12-01 - the del_line marker-eat fix (dosspeed continued) ==
+
+The maintainer's DOS report (^Y could delete [EOF]): the
+diagnosis moved twice - (1) NOT the DOS display change: the
+platform-independent del_line regression from the empty-buffer
+round (the inline marker + the unbounded newline hunt + the
+clamp = the marker in the deletion range; proven on macOS: one
+^Y on "abc" (no trailing NL) -> the 0-byte save, the marker
+gone). The 1995 was safe by construction (the marker on its
+own row); the smoke tests always type a trailing RETURN (the
+protected shape) - never caught. (2) The DOS dtoeos branch
+HAD a real display bug though: the revived 1995 +1 row (the
+1995 hid it under the corrective repaint) - fixed to the
+cursor's own row.
+
+The verification grid needed TWO scenario corrections (the
+load positions the cursor at (1,1) - the \r's split ABOVE it;
+a "want 0" expectation was wrong - the empty lines' newlines
+stay because the marker-line ^Y refuses). The clean proofs:
+the display keeps [EOF] after ^Y; ^U + save = 3 bytes (the
+bug: 8 with the marker as text); the normal-line ^Y
+unchanged. Smoke 7/7, the DOS build, the four gates. NOT
+merged - the user's pass.
