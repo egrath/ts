@@ -222,6 +222,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   bold-scan on both shapes - [EOF] is the only bold segment in
   the edit area, the text stays plain; smoke 7/7, the four
   gates.
+  Runtime-verified by the maintainer; merged to master (cae3dc9).
 
 - 2026-12-01 — find() compares in place (the performance review's
   findings): the per-candidate copy+strtoup+strcmp three-pass
