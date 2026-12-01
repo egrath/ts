@@ -241,7 +241,8 @@ temporary file first and replaces the original only after the write
 succeeded (UNIX; DOS writes to the destination directly).
 
 New files start empty: the [EOF] marker sits alone on the first
-row and an untouched save writes a 0-byte file. Text typed without
+row (drawn in bold, to set it apart from written text) and an
+untouched save writes a 0-byte file. Text typed without
 a trailing RETURN saves without a final newline - the [EOF]
 marker then trails the last line inline; press RETURN to terminate
 the last line.

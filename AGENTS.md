@@ -210,6 +210,19 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — The [EOF] marker draws in bold (the maintainer's
+  readability request: it should not look like written text):
+  the new EOF_VIDEO (A_BOLD) video define in ts.h, forced in
+  dsp_line's paint loop whenever the byte is at/after txt_end.
+  Both marker shapes covered by the one condition (the inline
+  "abc[EOF]" trail and the marker on its own row); no block-
+  highlight conflict (blk_clamp bounds the block to
+  txt_end - 1) and no cntlflag interaction (the marker's bytes
+  are printable, never @-rendered). Verified: the raw pty
+  bold-scan on both shapes - [EOF] is the only bold segment in
+  the edit area, the text stays plain; smoke 7/7, the four
+  gates.
+
 - 2026-12-01 — find() compares in place (the performance review's
   findings): the per-candidate copy+strtoup+strcmp three-pass
   became a single in-place loop that aborts at the first

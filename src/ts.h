@@ -81,6 +81,7 @@ extern int wrefresh (WINDOW *);
 #define	FLAG_VIDEO		A_NORMAL	/* "<" flags	*/
 #define	PROMPT_VIDEO	A_BOLD		/* Prompts	*/
 #define	BLOCK_VIDEO		A_BOLD		/* Block text	*/
+#define	EOF_VIDEO		A_BOLD		/* [EOF] marker	*/
 
 #ifndef max
 #define max(a,b) (((a)>(b))?(a):(b))

@@ -665,6 +665,13 @@ static char * dsp_line (char *line, int row)
 			/*wattron(editwin, A_BOLD);*/
 			attributes = BLOCKATTR;
 		}
+		if (line >= txt_end)
+		{
+			/* The [EOF] marker draws bold - it is furniture,
+			 * not user text (the block can never reach here:
+			 * blk_clamp bounds it to txt_end - 1). */
+			attributes = EOF_VIDEO;
+		}
 		for (j = i; j < i+ii; j++)	/* Display char. or TAB */
 		{
 			if (j >= scr_ybeg)		/* if not scrolled right */
