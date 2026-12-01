@@ -1294,6 +1294,19 @@ int save (char *s_name, char *s_type)
 #ifdef UNIX
 	if (atomic)
 	{
+		struct stat	st;
+
+		/* Preserve the destination's file mode across the rename:
+		 * the temp file was created with the umask default
+		 * (typically 644) - the swap would drop the execute bit
+		 * on scripts. The mode goes onto the temp file BEFORE
+		 * the swap, so the destination never exists in a wrong
+		 * state. A stat failure means the file is new: the
+		 * default mode applies. */
+		if (stat (s_name, &st) == 0)
+		{
+			chmod (tmpname, st.st_mode & 07777);
+		}
 		if (rename (tmpname, s_name) != 0)
 		{
 			remove (tmpname);

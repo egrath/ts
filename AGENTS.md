@@ -210,6 +210,26 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — The atomic save preserves the destination's file
+  mode (the maintainer's report: a 755 script became 644 on
+  save). Regression from the 2026-11-22 atomic-save round: the
+  temp file carries the umask default (typically 644) and the
+  rename swaps the inode - the destination's mode died with its
+  old inode (the pre-atomic in-place truncation kept it). Fix:
+  in save()'s UNIX atomic block, stat() the destination and
+  chmod() the temp file to its mode (& 07777 - the full set
+  incl. setuid/setgid/sticky) BEFORE the rename - the
+  destination never exists in a wrong state, the swap stays
+  atomic. A stat failure = a new file: the default mode
+  applies; the chmod failure is best-effort (the data save
+  still succeeds). The append saves and the non-atomic
+  fallback (in-place truncation) keep their inode untouched.
+  DOS/Windows untouched (the block is #ifdef UNIX); ULTRIX
+  gets the fix for free (POSIX stat/chmod). Verified: the
+  4-scenario grid (755 -> 755 with the content intact, 644 ->
+  644, a new file -> the umask default, 600 -> 600), smoke
+  7/7, the four gates.
+
 - 2026-12-01 — del_line() no longer deletes the [EOF] marker
   (the maintainer's DOS report: insert lines with RETURN, delete
   them with ^Y - the marker could be deleted). NOT a DOS bug:

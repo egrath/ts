@@ -2282,3 +2282,14 @@ carries: the DOS hardware line-ops (the 386 speed fix), the
 del_line marker-eat fix (the platform-independent regression),
 the dtoeos row fix. The -3/-s re-trial stays the one pending
 idea. The queue stands empty.
+
+== 2026-12-01 - the atomic save keeps the file mode (branch "savemode") ==
+
+The maintainer's report: saving a 755 script dropped it to 644.
+Regression from the atomic-save round: the temp file's umask
+mode rode the rename over the destination. Fix: stat() the
+destination + chmod() the temp file (& 07777) BEFORE the
+rename (UNIX block only; a stat failure = a new file = the
+default mode). Grid: 755/644/600 preserved, a new file gets
+the umask default, the content intact. Smoke 7/7, the four
+gates. NOT merged - the user's pass.
