@@ -2327,3 +2327,33 @@ had to be recomputed WITH the newline bytes (two hand-count
 misses). The unbreakable case (the indent + one word) overflows
 per the documented design - no infinite loop. Smoke 7/7, the
 four gates. NOT merged - the user's pass.
+
+== 2026-12-01 - the reform carries the indent (branch "reformind") ==
+
+The maintainer's design question (^B on a long indented line:
+indented or not? the WordStar behavior?): the WordStar = flush
+continuations (the indent = the first line's text; the block
+indent = the ^OG setting, not an inference). The decision:
+(b) the CARRY - the wrap round established the block-indent
+semantics; the reform follows (the WordStar-faithful flush
+would make ^B destroy the typed indents - the inconsistency
+the question probed).
+
+The round: the carry (the shift = ilen + 1, the run copied
+after the newline; the source = the first line's run,
+computed once - stable: the breaks lie above it), the
+COLUMN-based scan floor (col_cnt > ilen + 1), the room check
+(gap_beg + ilen + 1 >= gap_end). TWO lesson-bearing
+iterations: the address-based floor was invalidated by
+reform's own text_move() (the buffer shift) - the descent
+hit a garbage address inside the free gap and EVERY ^B
+degraded to "can't format" (the R1 scenario); the column
+floor is move-proof. The join phase unchanged (strips the
+continuation indents; the carry re-applies the paragraph's
+run - mixed-indent input normalizes to one block indent).
+
+Grid: R1 (the loaded long indented line) / R2 (the flush,
+ilen 0) / R3 (the wrapped + ^B = IDEMPOTENT, the perfect-fit
+skips) / R4 (the maintainer's exact ^O-X flow) - all
+correct. Smoke 7/7, the four gates. NOT merged - the user's
+pass.

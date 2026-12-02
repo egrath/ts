@@ -210,6 +210,42 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-01 — The reform carries the paragraph's indent (the
+  maintainer's design question: ^B on a long indented line -
+  indented or not? The WordStar answer: the reflow's
+  continuation lines come out FLUSH, the first line's leading
+  spaces are its text, no indent inference - the WordStar 4
+  block indent is the ^OG paragraph-margin SETTING). The
+  decision: (b) the CARRY - the 2026-12-01 wrap round
+  established the block-indent semantics for the automatic
+  breaks; the reform now speaks the same language (the
+  WordStar-faithful flush would have made ^B destroy the
+  typed block indents - the wrap and the reform would
+  disagree). The round, THREE coupled changes in reform():
+  (1) the carry - the break block's shift makes room for the
+  newline PLUS the paragraph's leading run (computed ONCE
+  before the loop from the cursor's line; the address stays
+  valid: every later break lies above it) and the run is
+  copied after the newline; ilen 0 = the 1995's exact
+  arithmetic; (2) the break scan's floor is COLUMN-based
+  (col_cnt > ilen + 1) - the indent run is never a break
+  candidate; the ADDRESS-based floor was tried first and was
+  WRONG: reform's text_move() (the break's gap repositioning)
+  shifts the buffer and invalidates any head-computed
+  address - the descent hit a garbage address inside the free
+  gap and every ^B degraded to "warning: can't format text"
+  (caught by the R1 grid scenario); (3) the room check
+  generalizes to gap_beg + ilen + 1 >= gap_end (the shift's
+  span is ilen + 1 bytes). The join phase is UNCHANGED: it
+  still strips the CONTINUATION lines' indents (the
+  normalizing join) - the carry re-applies the paragraph's
+  run, so mixed-indent input normalizes to one block indent.
+  Verified: the 4-scenario grid (the loaded long indented
+  line -> "    foo bar /    baz qux"; the flush paragraph
+  unchanged; the wrapped file + ^B IDEMPOTENT (the
+  perfect-fit skips); the maintainer's exact ^O-X flow ->
+  the carried), smoke 7/7, the four gates.
+
 - 2026-12-02 — The ^N position dependence is BY DESIGN (the
   maintainer's question: ^N at the beginning of a line inserts
   an empty line ABOVE, at the end a line BELOW - bug or

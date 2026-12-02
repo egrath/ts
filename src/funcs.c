@@ -770,7 +770,11 @@ void rm_set (void)
 void reform (void)
 {
 	char	*tmp_ptr;
+	char	*ind_beg;		/* The paragraph's first line's first byte */
+	char	*ind_end;		/* First byte past the paragraph's indent */
 	long	col_cnt;
+	int		ilen;			/* The indent's length */
+	int		k;
 
 	if (rt_marg == 0)
 	{
@@ -786,6 +790,22 @@ void reform (void)
 	disp_mode = dpage;		/* Always redraw screen */
 	mod = TRUE;
 	txt_ptr = start_line (gap_end);
+	/* The paragraph's leading whitespace run (the cursor's line's
+	 * own): carried to every re-broken line - the same block-indent
+	 * semantics as the word wrap. The join strips the CONTINUATION
+	 * lines' indents; this run is re-applied at each break. */
+	ind_beg = txt_ptr;
+	ind_end = ind_beg;
+	while (ind_end < txt_end && *ind_end != '\n' &&
+		(*ind_end == ' ' || *ind_end == '\t'))
+	{
+		ind_end++;
+		if (ind_end == gap_beg)
+		{
+			ind_end = gap_end;	/* Jump the gap */
+		}
+	}
+	ilen = ind_end - ind_beg;
 	/* Process lines until hard CR or EOF reached */
 	while (txt_ptr < txt_end)
 	{
@@ -860,7 +880,7 @@ void reform (void)
 		txt_ptr = gap_beg;
 		while ((*txt_ptr != ' ') &&	/* Find prev. SPACE */
 				(*txt_ptr != '\n') &&	/* or error 		*/
-				(txt_ptr > txt_beg))	/*   conditions 	*/
+				(col_cnt > ilen + 1))	/* Never inside the indent */
 		{
 			txt_ptr--;
 			col_cnt--;
@@ -889,20 +909,24 @@ void reform (void)
 		}
 		else							/* Break line */
 		{
-			if (gap_beg + 1 >= gap_end)
+			if (gap_beg + ilen + 1 >= gap_end)
 			{
 				tpa_err ();
 				txt_y = column (gap_end);
 				return;
 			}
 			tmp_ptr = gap_beg;
+			gap_beg += ilen + 1;		/* Room for newline + indent */
 			while (tmp_ptr >= txt_ptr)  /* First shift text */
 			{
-				*(tmp_ptr + 1) = *tmp_ptr;
+				*(tmp_ptr + ilen + 1) = *tmp_ptr;
 				tmp_ptr--;
 			}
-			gap_beg++;					/* Space for newline */
 			*(txt_ptr + 1) = '\n';		/* Break line */
+			for (k = 0; k < ilen; k++)	/* The indent carry */
+			{
+				*(txt_ptr + 2 + k) = *(ind_beg + k);
+			}
 			txt_ptr += 2;
 		}
 		text_move ();					/* Move gap */
