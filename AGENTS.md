@@ -245,6 +245,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   unchanged; the wrapped file + ^B IDEMPOTENT (the
   perfect-fit skips); the maintainer's exact ^O-X flow ->
   the carried), smoke 7/7, the four gates.
+  Runtime-verified by the maintainer (including a really long
+  line reflowed across multiple lines at once); merged to
+  master (04ff912).
 
 - 2026-12-02 — The ^N position dependence is BY DESIGN (the
   maintainer's question: ^N at the beginning of a line inserts

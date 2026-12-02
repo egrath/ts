@@ -2357,3 +2357,13 @@ ilen 0) / R3 (the wrapped + ^B = IDEMPOTENT, the perfect-fit
 skips) / R4 (the maintainer's exact ^O-X flow) - all
 correct. Smoke 7/7, the four gates. NOT merged - the user's
 pass.
+
+== 2026-12-01 - reformind merged to master ==
+
+The user's pass: "looks good and works even across multiple
+lines at once if a line which is really long is being
+reformed". The reformind branch fast-forwarded to master
+(defc8b3..04ff912) and pushed. Master now carries: the
+reform's indent carry + the column-based scan floor - the
+wrap and the reform speak one indent language end to end.
+The queue stands empty.
