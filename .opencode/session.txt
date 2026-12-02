@@ -2310,3 +2310,20 @@ positions; the indented variant keeps the indent with the
 text). Documentation only: reference.txt's ^N entry spells
 out both cases; the AGENTS.md decisions entry records the
 verdict. Committed on ndoc, merged to master (a8ada41).
+== 2026-12-01 - the word wrap carries the indent (branch "wrapind") ==
+
+The maintainer's report: the margin's automatic break did not
+obey the auto-indent. The round: three coupled changes in
+add_text's wrap block - the indent carry (the newline + the
+leading run before the moved word), the break scan's floor at
+the line's first non-whitespace (the infinite-wrap guard:
+breaking inside the indent would re-wrap the same word every
+keystroke), and the extended gap-room check (ilen + 1) with
+the plain-break degradation for paste mode (^Q-P) or a short
+gap. The first cut skipped only the indent WRITE - the W5
+scenario caught the stale gap bytes ("ammagamma") - the paste
+path needs the plain 1-byte shift. The grid's "want" counts
+had to be recomputed WITH the newline bytes (two hand-count
+misses). The unbreakable case (the indent + one word) overflows
+per the documented design - no infinite loop. Smoke 7/7, the
+four gates. NOT merged - the user's pass.

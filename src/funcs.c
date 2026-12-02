@@ -2168,23 +2168,62 @@ void add_text (int ch)
 				txt_y++;
 				if (!MRflag && rt_marg > 0 && (txt_y > rt_marg))	/* Wordwrap? */
 				{
+					char	*ind_beg;	/* The line's first byte */
+					char	*ind_end;	/* First byte past the indent */
+					int		ilen;		/* The indent's length */
+					int		shift;		/* Room made: NL + indent, or NL */
+					int		k;
+
+					/* The line's leading whitespace run:
+					 * it is carried to the continuation
+					 * (like the auto-indent) AND is
+					 * never a break candidate - breaking
+					 * inside it would re-wrap the same
+					 * word on every keystroke. */
+					ind_beg = start_line (gap_end);
+					ind_end = ind_beg;
+					while (ind_end < gap_beg &&
+						(*ind_end == ' ' || *ind_end == '\t'))
+					{
+						ind_end++;
+					}
+					ilen = ind_end - ind_beg;
 					txt_ptr = gap_beg;
 					while ((*txt_ptr != ' ') &&	/* Find 1st SP or CR */
 						(*txt_ptr != '\n') &&
-						(txt_ptr > txt_beg))
+						(txt_ptr > ind_end))
 					{
 						txt_ptr--;
 					}
-					if (*txt_ptr == ' ')
+					if (*txt_ptr == ' ' && txt_ptr > ind_end)
 					{
+						/* The carry needs the newline plus
+						 * the indent bytes of gap room;
+						 * paste mode (raw) and a short gap
+						 * degrade to the plain break. */
+						if (!paste_mode && gap_end - gap_beg > ilen + 1)
+						{
+							shift = ilen + 1;
+						}
+						else
+						{
+							shift = 1;
+						}
 						tmp_ptr = gap_beg;
-						gap_beg++;					/* Space for NL */
+						gap_beg += shift;
 						while (tmp_ptr > txt_ptr)	/* Shift text */
 						{
-							*(tmp_ptr + 1) = *tmp_ptr;
+							*(tmp_ptr + shift) = *tmp_ptr;
 							tmp_ptr--;
 						}
 						*(txt_ptr + 1) = '\n';
+						if (shift > 1)			/* The indent carry */
+						{
+							for (k = 0; k < ilen; k++)
+							{
+								*(txt_ptr + 2 + k) = *(ind_beg + k);
+							}
+						}
 						txt_x++;
 						txt_y = column (gap_end);
 						disp_mode = dpage;  /* Redraw screen */

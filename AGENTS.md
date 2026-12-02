@@ -224,6 +224,29 @@ cursor clamps at the marker start and nothing can be written behind it.
   the indent stays with the text, the line above stays clean.
   Documentation only: reference.txt's ^N entry spells out both
   cases; no code change.
+- 2026-12-01 — The word wrap carries the line's indent (the
+  maintainer's report: RETURN obeys the auto-indent, the
+  margin's automatic break did not). THREE coupled changes in
+  add_text's wrap block: (1) the carry - the newline plus the
+  line's leading whitespace run (byte-exact, the split_line
+  convention) land before the moved word; (2) the break scan's
+  lower bound becomes the line's first non-whitespace byte -
+  the indent run is never a break candidate, because breaking
+  inside it would re-wrap the same word on every keystroke
+  (the infinite-wrap proliferation); a line whose only spaces
+  are the indent's is unbreakable and takes the documented
+  nowrap overflow path; (3) the gap-room check extends to
+  ilen + 1 bytes - a short gap or paste mode (^Q-P, the raw
+  semantic) degrades to the plain one-byte-shift break with
+  no carry (the first cut of this fix skipped only the indent
+  WRITE and left the stale gap bytes visible in the text -
+  caught by the W5 grid scenario). Verified: the 5-scenario
+  grid (the 4-space indent with two wraps and the tab indent
+  with three wraps - the carried bytes exact in the saved
+  files; the no-indent behavior unchanged; the unbreakable
+  nowrap at 18 bytes, no infinite loop; the paste mode's
+  un-indented continuation), smoke 7/7, the four gates.
+  Runtime-verified by the maintainer; merged to master (e6d8770).
 
 - 2026-12-01 — The atomic save preserves the destination's file
   mode (the maintainer's report: a 755 script became 644 on
