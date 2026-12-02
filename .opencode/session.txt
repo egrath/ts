@@ -2300,3 +2300,13 @@ The user's pass: "works". The savemode branch fast-forwarded
 to master (131e68f..1b9d0ce) and pushed. Master now carries:
 the atomic save's file-mode preservation. The queue stands
 empty.
+
+== 2026-12-02 - the ^N position dependence documented (merged) ==
+
+The maintainer's question: ^N at BOL inserts a line ABOVE, at
+EOL a line BELOW - bug or design? Verdict: BY DESIGN (the
+WordStar ^N semantics - one split mechanism viewed from two
+positions; the indented variant keeps the indent with the
+text). Documentation only: reference.txt's ^N entry spells
+out both cases; the AGENTS.md decisions entry records the
+verdict. Committed on ndoc, merged to master (a8ada41).
