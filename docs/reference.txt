@@ -115,6 +115,10 @@ RETURN          Newline. Auto-indent: the new line starts at the same
                 line above). Example: "foo|bar" ->
                     foo|
                     bar
+                At the BEGINNING of a line this inserts an empty
+                line above (the text moves down); at the END of
+                a line, an empty line below - the WordStar ^N
+                semantics, one mechanism viewed from two positions.
 TAB             Tab; expands to spaces on screen, stored as one TAB.
                 With a right margin set and the cursor at or left of
                 it, TAB jumps only to tab stops strictly before the

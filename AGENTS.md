@@ -210,6 +210,21 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-02 — The ^N position dependence is BY DESIGN (the
+  maintainer's question: ^N at the beginning of a line inserts
+  an empty line ABOVE, at the end a line BELOW - bug or
+  design?): one mechanism, split_line(keep_cursor=1), viewed
+  from two positions - the newline lands at the cursor, the
+  text after the cursor moves down, the cursor stays at the
+  split point; at BOL the "text after the cursor" is the whole
+  line (it moves down, the empty line above remains), at EOL
+  it is empty (the blank line below). The WordStar ^N
+  semantics ("insert a carriage return at the cursor"). The
+  indented variant verified against split_line's trim rule:
+  the indent stays with the text, the line above stays clean.
+  Documentation only: reference.txt's ^N entry spells out both
+  cases; no code change.
+
 - 2026-12-01 — The atomic save preserves the destination's file
   mode (the maintainer's report: a 755 script became 644 on
   save). Regression from the 2026-11-22 atomic-save round: the
