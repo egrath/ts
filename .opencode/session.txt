@@ -2493,3 +2493,11 @@ tests/vt.py (its '|' border = +1 on the indexes). Verified: both
 screens render, the bold scope exact per key (the raw SGR scan),
 the build clean, smoke 7/7. Commit f9ec0bf (the integration),
 b284ed1 (the ^V/^QE alignment), 8fdf8e6 (the MACRO header).
+
+== 2026-12-08 - help screen tweaks (on master) ==
+
+The maintainer reordered the main help's MISC column (^V above
+^^) and shortened the ^QE label to "replay". The swap was
+span-count-neutral, so the alignment carried: all six MISC
+entries at rendered column 61; the Q screen's MACRO header at
+24, the entries at 20. Smoke 7/7. Commit 886bbea.
