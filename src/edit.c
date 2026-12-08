@@ -1,19 +1,17 @@
 /* #######################################################################
- * funcs.c - TextStar editor commands.
+ * edit.c - TextStar: the text-editing commands.
  * purpose:
- *     Everything a keystroke can DO: the find/replace machinery
- *     (find_func/repl_func/find/replace/rep_find), reformatting
- *     (reform), file I/O with line-ending translation (save/load,
- *     writeblk/readblk, save_fname/name), block operations
- *     (block_funcs), deletions and their undo saves (del_right/
- *     del_left/del_line/del_word/del_line/text_ins), text entry with
- *     word wrap (add_text), the crash-save signal handler (ts_abort),
- *     the info screen and the small help helpers.
+ *     Everything that changes the buffer's text: text entry with
+ *     word wrap (add_text), the line and character deletions
+ *     (del_right/del_left/del_word/del_line), the line operations
+ *     (split_line, insert_newline), case inversion, reformatting
+ *     (reform) and the settings/navigation commands (mar_rel,
+ *     rm_set, tab_set, goto_line).
  * notes:
  *     Commands are invoked from command.c's dispatch. They leave the
  *     wanted repaint in disp_mode (see display.c) and set mod = TRUE
- *     when the buffer changed. All file I/O is binary; line endings
- *     are translated according to filemode.
+ *     when the buffer changed. The file I/O lives in files.c, the
+ *     block operations in blocks.c, the search in search.c.
  * ####################################################################### */
 
 #include "ts.h"

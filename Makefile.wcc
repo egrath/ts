@@ -17,7 +17,7 @@ LDFLAGS = op q sys dos4g op stack=65536
 
 TARGET  = $(BUILDDIR)/ts.exe
 OBJS    = $(BUILDDIR)/command.obj $(BUILDDIR)/data.obj $(BUILDDIR)/display.obj &
-	$(BUILDDIR)/funcs.obj $(BUILDDIR)/ts.obj $(BUILDDIR)/help.obj &
+	$(BUILDDIR)/edit.obj $(BUILDDIR)/ts.obj $(BUILDDIR)/help.obj &
 	$(BUILDDIR)/macro.obj $(BUILDDIR)/search.obj $(BUILDDIR)/blocks.obj $(BUILDDIR)/files.obj
 
 $(TARGET) : $(OBJS)
@@ -35,9 +35,9 @@ $(BUILDDIR)/data.obj : $(SRCDIR)/data.c $(SRCDIR)/ts.h
 $(BUILDDIR)/display.obj : $(SRCDIR)/display.c $(SRCDIR)/ts.h
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) $(SRCDIR)/display.c -fo=$@
-$(BUILDDIR)/funcs.obj : $(SRCDIR)/funcs.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
+$(BUILDDIR)/edit.obj : $(SRCDIR)/edit.c $(SRCDIR)/ts.h
 	@mkdir -p $(BUILDDIR)
-	$(CC) $(CFLAGS) $(SRCDIR)/funcs.c -fo=$@
+	$(CC) $(CFLAGS) $(SRCDIR)/edit.c -fo=$@
 $(BUILDDIR)/ts.obj : $(SRCDIR)/ts.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) $(SRCDIR)/ts.c -fo=$@
