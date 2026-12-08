@@ -5,8 +5,8 @@
   `^X` down            `^Z` down         `BS,DEL` char left        `^L` find/rep. next
   `^S` left            `^R` up screen        `^T` word             `^B` reformat
   `^D` right           `^C` down screen      `^Y` line             `^P` ins. symbol
-  `^A` word left                           `^U` unerase          `^^` change case
-  `^F` word right                                              `^V` replay macro
+  `^A` word left                           `^U` unerase          `^V` replay macro
+  `^F` word right                                              `^^` change case
 
      For further help, press K for block/file, Q for quick, O for onscreen.
 
