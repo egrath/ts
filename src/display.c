@@ -1573,7 +1573,7 @@ void display (void)
 #define CQ3 " `^QS` start of line  `^QF` find            `^QP` paste/indent    `^QY` line"
 #define CQ4 " `^QD` end of line    `^QA` replace         `^QV` ins./overwr."
 #define CQ5 " `^QR` beg. of doc"
-#define CQ6 " `^QC` end of doc       MACRO"
+#define CQ6 " `^QC` end of doc         MACRO"
 #define CQ7 " `^QI` line number    `^QM` record"
 #define CQ8 "                    `^QE` replay macro"
 #define CQ9 ""
