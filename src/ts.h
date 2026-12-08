@@ -305,15 +305,13 @@ extern void undo_clear (void);
 extern int undel (void);
 extern int undel_save (char *txt_start, unsigned txt_size,
 	enum directions undel_direction);
+extern int text_ins (char *ins_beg, char *ins_end,
+	enum directions direction);
 
 /* display.c - all curses output: status/prompt windows, screen
- * repainting, help screens. */
-extern int blk_err (char level);
+ * repainting, the message helpers, the ULTRIX shims. */
 extern char abandon (void);
 extern int wait_key (void);
-extern int ts_getkey (WINDOW *w);
-extern int macro_entry (void);
-extern int macro_replaying (void);
 extern void out_char (char a);
 extern void stat_print (int col, char *st1, char *st2, char *st3);
 extern void status (int col, char *st1, char *st2, char *st3);
@@ -322,6 +320,24 @@ extern void prompt (int col, char *st1, ...);
 extern void warning (char *strptr);
 extern int prompt_st (char *st1, char *st2, char *inputst, int inlen);
 extern int prompt_key (char *strptr);
+extern void display (void);
+extern void xw_printw (WINDOW *xwindow, char *string1, ...);
+extern void val_err (void), not_found (void), key_err (void), tpa_err (void);
+
+/* help.c - the overlay screens: the help tables, do_help, the
+ * per-menu help showers, the persistent-help toggle, the info
+ * screen. */
+extern int blk_err (char level);
+extern void do_help (enum helptype helprequest, WINDOW *hwindow);
+extern void block_hlp (void), quick_hlp (void), onscr_hlp (void);
+extern void info_func (void);
+extern void toggle_help (void);
+
+/* macro.c - macro recording and replay; ts_getkey is the one input
+ * funnel every key read goes through. */
+extern int ts_getkey (WINDOW *w);
+extern int macro_entry (void);
+extern int macro_replaying (void);
 extern int macro_esc_peek (void);
 extern void macro_rec (int key);
 extern void macro_start (int reps, int until);
@@ -330,42 +346,43 @@ extern void macro_replay (void);
 extern int macro_steps (void);
 extern int macro_state (void);
 extern void macro_error (void);
-extern void display (void);
-extern void xw_printw (WINDOW *xwindow, char *string1, ...);
-extern void do_help (enum helptype helprequest, WINDOW *hwindow);
-extern void val_err (void), not_found (void), key_err (void), tpa_err (void);
 
-/* funcs.c - the editor commands: find/replace, reformatting, file
- * I/O, block operations, deletions, shell escape. */
-extern void block_hlp (void), quick_hlp (void), onscr_hlp (void);
-extern int find_func (void);
-extern void repl_func (void), quit_func (void), save_func (void), exit_func (void);
-extern void info_func (void);
+/* edit.c - the text-editing commands: entry, deletion, reformatting,
+ * settings and navigation. */
 extern int del_right (void);
-extern int name (void);
-extern int save_fname (void);
-extern int find (void);
-extern int replace (void);
 extern void goto_line (void), tab_set (void), rm_set (void);
 extern void reform (void);
-extern void ts_abort (int sig);
-extern void writeblk (void), readblk (void), new_file (void);
-extern int save (char *s_name, char *s_type);
-extern int load (char *l_name);
-extern void set_file_mode (void), mar_rel (void);
-extern void block_funcs (int funcno);
-extern void toggle_help (void);
-extern void rep_find (void), case_invert (void);
+extern void mar_rel (void);
+extern void case_invert (void);
 extern void del_word (void), del_line (void), insert_newline (void);
 extern int split_line (int keep_cursor);
 extern void repaint (void), add_text (int ch), del_left (void);
-extern int text_ins (char *ins_beg, char *ins_end,
-	enum directions direction);
+
+/* search.c - find and replace. */
+extern int find_func (void);
+extern void repl_func (void);
+extern int find (void);
+extern int replace (void);
+extern void rep_find (void);
+
+/* blocks.c - the marked-block operations and their file commands. */
+extern void writeblk (void), readblk (void);
+extern void block_funcs (int funcno);
+
+/* files.c - files, sessions and the shell escape. */
+extern int name (void);
+extern int save_fname (void);
+extern void quit_func (void), save_func (void), exit_func (void);
+extern void new_file (void);
+extern int save (char *s_name, char *s_type);
+extern int load (char *l_name);
+extern void set_file_mode (void);
 extern void do_shell (void);
 
 /* ts.c - program startup, buffer allocation, exit path. */
 extern void edit_init (char *v_name);
 extern void edit_exit (int exparm);
+extern void ts_abort (int sig);
 
 /* command.c - key dispatch: the main loop and the ^Q/^K/^O menus. */
 extern void key_scan (void);
