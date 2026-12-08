@@ -2564,3 +2564,16 @@ work; a stale reference = false diffs - burned once on the
 missing move_x fix). The four gates + smoke + the grid green.
 THE RULE: no curses.h outside io_curses.c, no w* calls outside
 it, the ts_ surface is the contract.
+
+== 2026-12-08 - the DOS-branch blind spot (on master) ==
+
+The post-merge battery caught it: the WCC gate broke - the menus'
+DOS #else branches (the no-alarm help show) still said
+helpwin/wrefresh after the io conversion (the UNIX branches were
+converted; the DOS ones compile only with -dDOS/-DDOS). Also:
+ts_delete_line/ts_insert_line were missing from ts.h (the DOS
+display branches' prototypes; the UNIX compile never misses them)
+and io_curses.obj was missing from the wcc OBJS (the link's
+undefined ts_ references). And the mingw's stale objects masked
+the breakage once - a mingw "clean" means nothing without a
+clean rebuild. All fixed; the four gates + smoke green.

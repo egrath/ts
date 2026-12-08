@@ -500,8 +500,8 @@ void q_key (void)
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else
-		do_help (QUICK, helpwin);	/* No alarm() on DOS: show at once */
-		wrefresh (helpwin);
+		do_help (QUICK, TS_WIN_HELP);	/* No alarm() on DOS: show at once */
+		ts_refresh (TS_WIN_HELP);
 #endif
 	}
 	if ((keyin < 255) && (keyin >= '@'))
@@ -636,8 +636,8 @@ void k_key (void)
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else
-		do_help (BLOCK, helpwin);	/* No alarm() on DOS: show at once */
-		wrefresh (helpwin);
+		do_help (BLOCK, TS_WIN_HELP);	/* No alarm() on DOS: show at once */
+		ts_refresh (TS_WIN_HELP);
 #endif
 	}
 	if ((keyin < 255) && (keyin >= '@'))
@@ -762,8 +762,8 @@ void o_key (void)
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else
-		do_help (ONSCREEN, helpwin);	/* No alarm() on DOS: show at once */
-		wrefresh (helpwin);
+		do_help (ONSCREEN, TS_WIN_HELP);	/* No alarm() on DOS: show at once */
+		ts_refresh (TS_WIN_HELP);
 #endif
 	}
 	if ((keyin < 255) && (keyin >= '@'))

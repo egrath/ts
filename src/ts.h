@@ -405,6 +405,8 @@ extern void ts_update (int w);			/* wnoutrefresh */
 extern void ts_flush (void);			/* doupdate */
 extern void ts_refresh (int w);			/* wrefresh */
 extern void ts_scroll_ok (int w, int on);	/* hardware-scroll permission */
+extern void ts_delete_line (int w);		/* the DOS hardware line ops */
+extern void ts_insert_line (int w);
 extern int ts_read_key (int w);			/* blocking, translated */
 extern int ts_peek_key (void);			/* non-blocking, -1 = none */
 extern void ts_unread_key (int k);		/* push back (LIFO) */

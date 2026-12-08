@@ -250,7 +250,12 @@ cursor clamps at the marker start and nothing can be written behind it.
   io work - a stale reference produces false diffs); the four
   gates + smoke 7/7 + the 16-scenario grid. THE RULE: no curses.h
   outside io_curses.c, no w* calls outside it, the ts_ surface is
-  the contract.
+  the contract. THE BLIND SPOT (caught by the wcc gate AFTER the
+  merge): the menus' DOS #else branches (the no-alarm help show)
+  still said helpwin/wrefresh - the UNIX-only testing compiles
+  only the UNIX paths; the DOS and mingw gates exist precisely
+  for that, and the mingw's stale objects masked it once more
+  (a mingw "clean" means nothing without a clean rebuild).
 
 - 2026-12-08 — the codebase modularized (branch "split", merged to
   master): funcs.c (2621 lines, seven themes) and display.c (1782,
