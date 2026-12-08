@@ -269,9 +269,10 @@ cursor clamps at the marker start and nothing can be written behind it.
   1024+swallow arithmetic (1099+1024=2123 bytes), the info screen
   line, PLY cleared after abort/natural end), smoke 7/7, the four
   gates, the ASan/UBSan pass over a mixed record/replay/abort
-  session (0 findings). NOT merged - the user's hardware pass
-  pending; the help screens are the user's concurrent round (the
-  ^Q screen needs M/E entries there).
+  session (0 findings). MERGED to master with the round
+  (c9df0f9) after the maintainer's hardware pass; the help
+  screens are the user's concurrent round (the ^Q screen needs
+  M/E entries there).
 - 2026-12-08 - the hardware-pass round on the same branch (the
   maintainer ran build/ts): TWO findings, both fixed by moving the
   end-of-replay repaint out of the funnel. (1) ^V/^Q E with
@@ -330,7 +331,7 @@ cursor clamps at the marker start and nothing can be written behind it.
   (4-line "test" file, the macro, nine ^V replays) renders one
   [EOF] at the tab stops and saves pure tabs; the four gates +
   smoke 7/7; the 16-scenario grid re-run as the dtoeol
-  regression check. NOT merged - the hardware pass pending.
+  regression check. MERGED to master with the round (c9df0f9).
 - 2026-12-08 - the cursor bug ON TOP of that fix (the
   maintainer's third report: after the first typed character the
   [EOF] marker sat at the line start with the cursor "inside"
@@ -347,7 +348,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   Verified: the typing repro (fresh buffer, "test" -> renders
   "test[EOF]", cursor at C 5 before the '['), the macro repro
   (one [EOF], pure-tab file), the four gates + smoke 7/7, the
-  16-scenario grid. NOT merged - the hardware pass pending.
+  16-scenario grid. MERGED to master with the round (c9df0f9).
+  MERGED: the whole macros round fast-forwarded to master
+  (c9df0f9) after the maintainer's hardware pass.
 
 - 2026-12-01 — The reform carries the paragraph's indent (the
   maintainer's design question: ^B on a long indented line -

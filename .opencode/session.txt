@@ -2460,3 +2460,19 @@ Rule: in dsp_line's walk, gap_beg = text (draw it), (gap_beg,
 gap_end) = stale bytes (skip). One-character fix; the typing and
 macro repros, the gates, smoke, and the 16-scenario grid all
 green after.
+
+== 2026-12-08 - the macros round merged to master ==
+
+The maintainer's pass done (three findings fixed along the way:
+the empty-macro warning, the end-of-replay repaint, the
+gap-skip off-by-one) plus the info-screen alignment fix
+("Macro steps:" one column left). The macro branch
+fast-forwarded to master (29d1c5b..c9df0f9) and pushed - master
+now carries: the ts_getkey funnel with the macro feed and the
+type-ahead suppression, ^Q M/^V/^Q E, the buffer-full
+auto-stop, the error-prefix stop, REC/PLY + the status-line
+rearrangement, the Macro steps field, and the three display
+bounds (the last-line whole-row render, next_line's txt_end
+bound, dsp_line's strict pre-draw gap-skip). The worktree still
+has the macro branch checked out; the help screens remain the
+user's round (the ^Q screen needs M/E entries there).
