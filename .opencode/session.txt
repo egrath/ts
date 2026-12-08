@@ -2446,3 +2446,17 @@ honors its documented txt_end bound (the walk was unbounded);
 dsp_line skips the gap BEFORE reading the first byte (no stale
 gap bytes rendered). Repro renders one [EOF]; the file stays
 pure tabs; gates + smoke + the 16-scenario grid green.
+
+== 2026-12-08 - the gap-skip guard's off-by-one (branch "macro") ==
+
+The maintainer's third report: typing on a fresh buffer rendered
+"[EOF]" at the line start (the typed character invisible, the
+cursor "inside" the marker), then "tes[EOF]" (the last character
+swallowed). THE ROOT: my own gap-skip guard from the previous
+fix - it ran BEFORE the draw with `line >= gap_beg`, but gap_beg
+is the last real text byte. The bottom-of-loop check earns `>=`
+(it runs after the draw); a pre-draw guard must be strict (`>`).
+Rule: in dsp_line's walk, gap_beg = text (draw it), (gap_beg,
+gap_end) = stale bytes (skip). One-character fix; the typing and
+macro repros, the gates, smoke, and the 16-scenario grid all
+green after.

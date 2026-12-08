@@ -331,6 +331,23 @@ cursor clamps at the marker start and nothing can be written behind it.
   [EOF] at the tab stops and saves pure tabs; the four gates +
   smoke 7/7; the 16-scenario grid re-run as the dtoeol
   regression check. NOT merged - the hardware pass pending.
+- 2026-12-08 - the cursor bug ON TOP of that fix (the
+  maintainer's third report: after the first typed character the
+  [EOF] marker sat at the line start with the cursor "inside"
+  the marker - before the E; after "test" the render showed
+  "tes[EOF]", the last character swallowed). THE ROOT: MY OWN
+  gap-skip guard, off by one comparison: the guard ran BEFORE
+  the draw with `line >= gap_beg`, but gap_beg is the last REAL
+  text byte - the guard swallowed it and jumped to gap_end (the
+  marker) a character early. The original bottom-of-loop check
+  earns its `>=` honestly (it runs AFTER the byte is drawn); a
+  guard that runs BEFORE the draw must be STRICT (`>`). Rule for
+  the file: in dsp_line's walk, gap_beg is text (draw it),
+  (gap_beg, gap_end) is stale gap bytes (skip them).
+  Verified: the typing repro (fresh buffer, "test" -> renders
+  "test[EOF]", cursor at C 5 before the '['), the macro repro
+  (one [EOF], pure-tab file), the four gates + smoke 7/7, the
+  16-scenario grid. NOT merged - the hardware pass pending.
 
 - 2026-12-01 — The reform carries the paragraph's indent (the
   maintainer's design question: ^B on a long indented line -

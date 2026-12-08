@@ -1074,8 +1074,11 @@ static char * dsp_line (char *line, int row)
 		/* Skip the gap BEFORE reading the byte: a walk that starts
 		 * inside the gap (a line whose bytes sit after the gap,
 		 * e.g. the marker row) must not render the gap's stale
-		 * bytes - jump to gap_end first, then draw. */
-		if ((line >= gap_beg) && (line < gap_end))
+		 * bytes - jump to gap_end first, then draw. The test is
+		 * STRICT: gap_beg itself is the last real text byte and
+		 * must be drawn (a `>=` here swallowed the character at
+		 * gap_beg - "tes[EOF]" while typing "test"). */
+		if ((line > gap_beg) && (line < gap_end))
 		{
 			line = gap_end;
 		}
