@@ -2476,3 +2476,20 @@ bounds (the last-line whole-row render, next_line's txt_end
 bound, dsp_line's strict pre-draw gap-skip). The worktree still
 has the macro branch checked out; the help screens remain the
 user's round (the ^Q screen needs M/E entries there).
+
+== 2026-12-08 - the help screens adopted (on master) ==
+
+The maintainer's edits to docs/help integrated on master
+directly: the main help's MISC column gains `^V` replay macro;
+the ^Q screen gains the MACRO section (`^QM` record, `^QE`
+replay macro) with the header at the SEARCHING column (24) and
+the entries at 20. THE LESSON (three round-trips): the renderer
+consumes each backquote pair, so a row's rendered columns sit
+LEFT of the file's columns by 2 per preceding bold span - the
+file's spaces must compensate per row; aligning by eye from the
+rendered screen and copying space counts between rows with
+different span counts lands the entries off by 2-4. Measure with
+tests/vt.py (its '|' border = +1 on the indexes). Verified: both
+screens render, the bold scope exact per key (the raw SGR scan),
+the build clean, smoke 7/7. Commit f9ec0bf (the integration),
+b284ed1 (the ^V/^QE alignment), 8fdf8e6 (the MACRO header).

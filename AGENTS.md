@@ -30,7 +30,7 @@ auto-indent on RETURN and ^N, HOME/END line keys.
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
 | `docs/reference.txt` | User-facing command reference (all keys and menus). **Keep this current**: every new or changed command goes in here |
-| `docs/help/` | The help-screen sources (`main/q/k/o.txt`, 12 rows, hand-aligned for 80 columns, backquote = bold) + `regen.sh`, which regenerates display.c's marked table block — edit the `.txt`, run the script, build |
+| `docs/help/` | The help-screen sources (`main/q/k/o.txt`, 12 rows, hand-aligned for 80 columns, backquote = bold) + `regen.sh`, which regenerates display.c's marked table block — edit the `.txt`, run the script, build. **Alignment rule: the renderer consumes each backquote pair (2 columns), so every bold span before a token shifts that token's rendered column LEFT by 2 — the file's spaces must compensate per row** |
 | `_original/sue07i.tgz` | Pristine 0.7i sources, reference only |
 
 Object files and the executable are built into `build/` (UNIX) and
@@ -210,6 +210,23 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-08 — the help screens adopted (the maintainer's edits to
+  docs/help, integrated on master directly): the main help's MISC
+  column gains `^V` replay macro; the ^Q screen gains the MACRO
+  section (`^QM` record, `^QE` replay macro) with the header at the
+  SEARCHING column (24) and the entries at 20. THE BACKTICK RULE
+  (three round-trips to learn): the renderer consumes each
+  backquote pair, so a row's rendered columns sit LEFT of the
+  file's columns by 2 per preceding bold span — aligning by eye
+  from the rendered screen and copying space counts between rows
+  with different span counts lands the new entries off by 2-4.
+  The rendered screen is the ground truth: measure with
+  tests/vt.py (mind the '|' border: +1 on its indexes).
+  Verified: both screens render at their rows, the bold scope
+  exact per key (the raw SGR scan: every key bold once, the
+  section headers and descriptions plain), the build clean,
+  smoke 7/7.
 
 - 2026-12-08 — Macros: ^Q M records, ^V replays once, ^Q E replays
   N times or "*" (until end-of-text/first error) - the maintainer's
