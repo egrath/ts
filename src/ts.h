@@ -328,6 +328,8 @@ extern void macro_start (int reps, int until);
 extern void macro_record (void);
 extern void macro_replay (void);
 extern int macro_steps (void);
+extern int macro_state (void);
+extern void macro_error (void);
 extern void display (void);
 extern void xw_printw (WINDOW *xwindow, char *string1, ...);
 extern void do_help (enum helptype helprequest, WINDOW *hwindow);

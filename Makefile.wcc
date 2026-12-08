@@ -17,7 +17,8 @@ LDFLAGS = op q sys dos4g op stack=65536
 
 TARGET  = $(BUILDDIR)/ts.exe
 OBJS    = $(BUILDDIR)/command.obj $(BUILDDIR)/data.obj $(BUILDDIR)/display.obj &
-	$(BUILDDIR)/funcs.obj $(BUILDDIR)/ts.obj $(BUILDDIR)/help.obj
+	$(BUILDDIR)/funcs.obj $(BUILDDIR)/ts.obj $(BUILDDIR)/help.obj &
+	$(BUILDDIR)/macro.obj
 
 $(TARGET) : $(OBJS)
 	$(LINK) $(LDFLAGS) n $@ f {$(OBJS)} l $(PDCURSES)/dos/pdcurses.lib
@@ -44,3 +45,7 @@ $(BUILDDIR)/ts.obj : $(SRCDIR)/ts.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
 $(BUILDDIR)/help.obj : $(SRCDIR)/help.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) $(SRCDIR)/help.c -fo=$@
+
+$(BUILDDIR)/macro.obj : $(SRCDIR)/macro.c $(SRCDIR)/ts.h
+	@mkdir -p $(BUILDDIR)
+	$(CC) $(CFLAGS) $(SRCDIR)/macro.c -fo=$@
