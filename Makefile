@@ -25,10 +25,10 @@ BUILDDIR = build
 TARGET = ${BUILDDIR}/ts
 
 SOURCES = ${SRCDIR}/command.c ${SRCDIR}/data.c ${SRCDIR}/display.c \
-	${SRCDIR}/funcs.c ${SRCDIR}/ts.c
+	${SRCDIR}/funcs.c ${SRCDIR}/ts.c ${SRCDIR}/help.c
 
 OBJS = ${BUILDDIR}/command.o ${BUILDDIR}/data.o ${BUILDDIR}/display.o \
-	${BUILDDIR}/funcs.o ${BUILDDIR}/ts.o
+	${BUILDDIR}/funcs.o ${BUILDDIR}/ts.o ${BUILDDIR}/help.o
 
 ################# Do not modify below this line #####################
 
@@ -48,6 +48,7 @@ gcccheck :
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/display.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/funcs.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/command.c -o /dev/null
+	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/help.c -o /dev/null
 
 ${TARGET}	: ${OBJS}
 	${CC} ${CFLAGS} -o ${TARGET} ${OBJS} ${LFLAGS}
@@ -87,5 +88,9 @@ ${BUILDDIR}/funcs.o : ${SRCDIR}/funcs.c ${SRCDIR}/ts.h ${SRCDIR}/version.h
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
 
 ${BUILDDIR}/ts.o : ${SRCDIR}/ts.c ${SRCDIR}/ts.h ${SRCDIR}/version.h
+	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
+	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
+
+${BUILDDIR}/help.o : ${SRCDIR}/help.c ${SRCDIR}/ts.h ${SRCDIR}/version.h
 	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@

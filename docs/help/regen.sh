@@ -1,5 +1,5 @@
 #!/bin/sh
-# regen.sh - regenerate the help-table #defines in src/display.c
+# regen.sh - regenerate the help-table #defines in src/help.c
 # from the editable sources in this directory (main.txt = ^J,
 # q.txt = ^J Q, k.txt = ^J K, o.txt = ^J O; 12 rows each,
 # authored for 80 columns). The backquote markup (bold keys)
@@ -33,7 +33,7 @@ awk -v new="$TMP" '
 	}
 	/=== END HELP TABLES ===/ { intab = 0; print; next }
 	intab == 0 { print }
-' src/display.c > $TMP.c
-mv $TMP.c src/display.c
+' src/help.c > $TMP.c
+mv $TMP.c src/help.c
 rm -f $TMP
-echo "help tables regenerated: src/display.c"
+echo "help tables regenerated: src/help.c"

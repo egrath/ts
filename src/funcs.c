@@ -20,92 +20,6 @@
 #include "version.h"
 
 /* #######################################################################
- * void block_hlp (void)
- * purpose:
- *     Show the ^K block/file command help: in the persistent help
- *     window when help mode is on, otherwise as a timed overlay in
- *     the edit window ("press any key").
- * returns:
- *     Nothing.
- * parameters:
- *     None.
- * ####################################################################### */
-void block_hlp (void)
-{
-	enum	helptype	htype;
-
-	htype = BLOCK;
-
-	if (helplines)
-	{
-		do_help (htype, helpwin);		/* Show it in separate window */
-	}
-	else
-	{
-		do_help (htype, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
-		wait_key ();
-	}
-}
-/* #######################################################################
- * void quick_hlp (void)
- * purpose:
- *     Show the ^Q quick-command help (persistent window or timed
- *     overlay, like block_hlp).
- * returns:
- *     Nothing.
- * parameters:
- *     None.
- * ####################################################################### */
-void quick_hlp (void)
-{
-	if (helplines)
-	{
-		do_help (QUICK, helpwin);
-	}
-	else
-	{
-		do_help (QUICK, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
-		wait_key ();
-	}
-}
-/* #######################################################################
- * void onscr_hlp (void)
- * purpose:
- *     Show the ^O onscreen-command help (persistent window or timed
- *     overlay, like block_hlp).
- * returns:
- *     Nothing.
- * parameters:
- *     None.
- * ####################################################################### */
-void onscr_hlp (void)
-{
-	if (helplines)
-	{
-		do_help (ONSCREEN, helpwin);
-	}
-	else
-	{
-		do_help (ONSCREEN, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
-		wait_key ();
-	}
-}
-/* #######################################################################
  * int find_func (void)
  * purpose:
  *     The ^Q F "find text" command: prompt for a search string (the
@@ -235,59 +149,6 @@ void exit_func (void)
 	{
 		edit_exit (0);
 	}
-}
-/* #######################################################################
- * void info_func (void)
- * purpose:
- *     The ^K I info screen: version/copyright, edited file with cursor
- *     position, modified flag, file mode, margins, tab width, control-
- *     character display, memory usage (text bytes vs free gap), and
- *     terminal type. Waits for any key and repaints.
- * returns:
- *     Nothing.
- * parameters:
- *     None.
- * ####################################################################### */
-void info_func (void)
-{
-	char	modestr[20];
-
-	switch (filemode)
-	{
-	case MODE_UNIX:
-		strcpy (modestr, "Unix");
-		break;
-	case MODE_MSDOS:
-		strcpy (modestr, "MSDOS");
-		break;
-	case MODE_MACINTOSH:
-		strcpy (modestr, "Macintosh");
-		break;
-	default :
-		strcpy (modestr, "??????");
-		break;
-	}
-	status (0, "TextStar, version %s", tsrev, NULL);
-	werase (editwin);		/* The info screen hides ALL text */
-	wmove (editwin, 0, 0);
-	wp4 ("           Editing: `%s` at line `%u` column `%u`\n", txtname, txt_x, txt_y);		/* show full name */
-	wp2 ("          Modified: `%s`\n", mod ? "Yes" : "No");
-	wp2 ("         File mode: `%s`\n", modestr);
-	wp2 ("      Right margin: `%d`\n", rt_marg);
-	wp2 ("    Hard tab width: `%d`\n", tabdef);
-	wp2 ("Control characters: `%s`\n", cntlflag ? "On" : "Off");
-	wp3 ("      Memory usage: `%u` bytes `%u` free\n",
-	     gap_beg - txt_beg + txt_end - gap_end, gap_end - gap_beg - 1);
-	wp2 ("       Macro steps: `%d`\n", macro_steps ());
-	wp2 ("     Terminal type: `%s`\n", longname ());
-	wattrset (editwin, PROMPTATTR);
-	wmove (editwin, HELP_PROMPT_ROW, 0);
-	wp1 ("Press any key");
-	wattrset (editwin, A_NORMAL);
-	wrefresh (editwin);
-	wait_key ();					/* Get key */
-	status_line ();
-	disp_mode = dpage;			/* Repaint text */
 }
 /* #######################################################################
  * int del_right (void)
@@ -1694,46 +1555,6 @@ void block_funcs (int funcno)
 	}
 }
 /* #######################################################################
- * void toggle_help (void)
- * purpose:
- *     Toggle the 8-line persistent help window at the top of the
- *     screen: destroy and recreate the curses windows (they overlap
- *     differently), re-apply keypad/attributes and repaint.
- * returns:
- *     Nothing.
- * parameters:
- *     None.
- * notes:
- *     editlines (the edit window height) follows helplines. The
- *     prompt(1, "") dance is needed so newwin()'s auto-clear does not
- *     wipe text on the first warning().
- * ####################################################################### */
-void toggle_help (void)
-{
-	if (helplines)
-	{
-		helplines = 0;
-		delwin (helpwin);
-	}
-	else
-	{
-		helplines = 8;
-	}
-	delwin (editwin);			/* Kill current curses windows */
-	delwin (promptwin);
-	editlines = LINES - helplines - 2;	/* Status line + ruler on top */
-	scr_xend = editlines;
-	/* Set up new windows: */
-	editwin   = newwin (editlines, COLS, helplines + 2, 0);	/* Next 2 overlap */
-	promptwin = newwin (1, COLS, helplines + 2, 0);
-	wattrset (promptwin, A_BOLD);
-	keypad (editwin, TRUE);		/* Interpret extended keycodes */
-	keypad (promptwin, TRUE);
-	prompt (1, "", NULL, NULL, NULL);			/* Avoid autoclear */
-	status_line ();				/* Clear expert help message */
-	disp_mode = dpage;
-}
-/* #######################################################################
  * void rep_find (void)
  * purpose:
  *     The ^L "repeat find/replace" command: repeat the last operation
@@ -2619,3 +2440,4 @@ void do_shell (void)
 		}
 	}
 }
+
