@@ -211,6 +211,31 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-08 — the clamped Down at the last line is a NO-OP (the
+  maintainer's fourth report: after a macro's Tab + ^Q S + Down
+  replayed onto the marker row, the cursor displayed at column 1
+  but ^G did nothing and a typed 'x' appeared directly before the
+  [EOF] marker - the status lied about the insert position).
+  THE ROOT (in move_x, 1995 code + the inline-marker model, not a
+  macro regression - the manual Down at the last line does it
+  too): the last line is unterminated, so new_line's forward scan
+  hits the txt_end bound and returns 0 shifts with txt_ptr =
+  txt_end - the line's END; move_x moved the gap there anyway
+  (the insert position = directly before the [EOF] marker), and
+  the column restore line_y(old_y) early-returned (move_x
+  pre-sets txt_y = 1, and line_y(1) with col == txt_y does
+  nothing; its forward-only scan could not recover from txt_end
+  anyway). The gap and the displayed column diverged: the status
+  showed C 1 while gap_end sat at txt_end. THE FIX: when
+  new_line shifts nothing for a downward request, move_x returns
+  immediately - the Down at the last line is a WordStar no-op,
+  gap and column both untouched. The Up clamp is unaffected (its
+  column restore walks forward from the line start, which works).
+  Verified: the maintainer's exact scenario (the macro, two
+  replays, ^G deletes the tab, 'x' lands at the cursor, the file
+  = "\\ttest\\nx\\t"), the four gates + smoke 7/7, the
+  16-scenario grid.
+
 - 2026-12-08 — the help screens adopted (the maintainer's edits to
   docs/help, integrated on master directly): the main help's MISC
   column gains `^V` replay macro; the ^Q screen gains the MACRO

@@ -2501,3 +2501,20 @@ The maintainer reordered the main help's MISC column (^V above
 span-count-neutral, so the alignment carried: all six MISC
 entries at rendered column 61; the Q screen's MACRO header at
 24, the entries at 20. Smoke 7/7. Commit 886bbea.
+
+== 2026-12-08 - the clamped Down no-op (on master) ==
+
+The maintainer's fourth report: after the macro (Tab + ^Q S +
+Down) replayed onto the marker row, the cursor showed column 1
+but ^G did nothing and a typed 'x' appeared before the [EOF]
+marker - the insert position had silently moved to txt_end.
+THE ROOT: move_x's clamped Down - new_line hits the txt_end
+bound on the unterminated last line and returns txt_ptr =
+txt_end (the line's END); move_x moved the gap there and the
+column restore (line_y(old_y)) early-returned because move_x
+pre-sets txt_y = 1. The gap and txt_y diverged. THE FIX: a
+downward move that shifts no lines is a WordStar no-op - move_x
+returns without touching the gap; the cursor stays exactly
+where it was. The Up clamp is unaffected. Verified: the exact
+scenario (^G deletes the tab, 'x' lands at the cursor, the file
+= "\ttest\nx\t"), the four gates, smoke, the grid.
