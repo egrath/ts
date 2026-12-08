@@ -92,6 +92,10 @@ char * next_line (char *line)
 
 	while (*line != '\n')
 	{
+		if (line >= txt_end)		/* The [EOF] marker: no next line */
+		{
+			return (txt_end);	/* The marker row is the last */
+		}
 		if (line != gap_beg)
 		{
 			line++;

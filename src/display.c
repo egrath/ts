@@ -1071,6 +1071,14 @@ static char * dsp_line (char *line, int row)
 	hardflag = FALSE;
 	while (*line != '\n')
 	{
+		/* Skip the gap BEFORE reading the byte: a walk that starts
+		 * inside the gap (a line whose bytes sit after the gap,
+		 * e.g. the marker row) must not render the gap's stale
+		 * bytes - jump to gap_end first, then draw. */
+		if ((line >= gap_beg) && (line < gap_end))
+		{
+			line = gap_end;
+		}
 		i += ii;		/* Need to look at previous char */
 		switch (*line)
 		{
@@ -1400,7 +1408,31 @@ void display (void)
 	{
 	case dtoeol:			/* Display to end of line */
 	case dtoeolhc:			/* Same, but flags redisplay of "<" */
-		dsp_line (gap_end, txt_x - scr_xbeg + 1);
+		/* The LAST text line has no '\n' before txt_end: a walk
+		 * from the cursor there crosses the [EOF] marker, and
+		 * successive renders (the cursor ping-ponging between
+		 * the clamped line end and column 1 - a macro's ^Q S +
+		 * Down, say) each clear from a different column, leaving
+		 * stale cells and replicated [EOF]s behind. Render such
+		 * lines from the line start: the clear and the draw
+		 * cover the whole row. */
+		{
+			char	*p;
+
+			p = gap_end;
+			while (p < txt_end && *p != '\n')
+			{
+				p++;
+			}
+			if (p >= txt_end)
+			{
+				dsp_line (start_line (gap_end), txt_x - scr_xbeg + 1);
+			}
+			else
+			{
+				dsp_line (gap_end, txt_x - scr_xbeg + 1);
+			}
+		}
 		break;
 
 	case dtoeos:			/* Delete line or redisplay from line down */

@@ -2425,3 +2425,24 @@ text. Grid additions: S9/S10 (the empty-macro warnings; ^Q E
 without the prompt) and S11 (the killed session's last CUP rests
 in the text area - vt.py cannot see the cursor, the raw log
 can). Four gates + smoke re-run green.
+
+== 2026-12-08 - the [EOF]-replication display bug (branch "macro") ==
+
+The maintainer's second hardware-pass report: the TAB + ^Q S +
+Down macro replayed at the marker row renders
+"[EOF][EOF][EOF]..." horizontally. Pinned in three steps: (1) the
+saved file = pure tabs - display-only; (2) the dsp_line trace:
+walks starting PAST txt_end (in the padding); (3) the S11
+"failures" = three harness bugs in a row (the rescue's bytes;
+the CUP-only grep; the --cursor argv order) - the byte dump
+proved the cursor placement was always correct. THE ROOT: the
+dtoeol render walks from gap_end (1995 design); on the last text
+line (no '\n' before txt_end) it crosses the marker, and the
+cursor ping-pong (clamped Down = txt_end, ^Q S = col 1) makes
+successive renders clear from different columns - stale marker
+cells accumulate horizontally. THE FIX: last-line dtoeol renders
+start at the line start (whole-row clear + draw); next_line
+honors its documented txt_end bound (the walk was unbounded);
+dsp_line skips the gap BEFORE reading the first byte (no stale
+gap bytes rendered). Repro renders one [EOF]; the file stays
+pure tabs; gates + smoke + the 16-scenario grid green.

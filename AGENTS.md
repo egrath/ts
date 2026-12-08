@@ -299,6 +299,38 @@ cursor clamps at the marker start and nothing can be written behind it.
   the warning), S10 (^Q E empty -> the warning, NO prompt),
   S11 (the killed session's last CUP rests in the text area -
   vt.py cannot track the cursor, the raw log can).
+- 2026-12-08 - the [EOF]-replication display bug (the same pass,
+  the maintainer's second report: the TAB + ^Q S + Down macro
+  replayed with the cursor walking onto the marker row renders
+  "[EOF][EOF][EOF]..." horizontally). THREE facts pinned it:
+  (1) the saved file is PURE TABS - the buffer never corrupts,
+  the bug is display-only; (2) the instrumented dsp_line trace
+  shows walks starting PAST txt_end (in the padding); (3) the
+  byte dump of the render shows the final cursor placement is
+  correct (relative moves) - the earlier S11 "failures" were
+  three harness bugs in a row (the SIGHUP rescue's bytes in the
+  log; a CUP-only grep blind to relative moves; an argv-order
+  bug in the new --cursor flag). THE ROOT: the dtoeol render
+  walks from gap_end (the 1995 design: the insert changed the
+  line from the cursor on); on the LAST text line (no '\n'
+  before txt_end) the walk crosses the [EOF] marker, and as the
+  cursor ping-pongs (the clamped Down lands at txt_end, the ^Q S
+  back at column 1), successive renders clear from different
+  columns - each render leaves the previous one's marker cells
+  stale, horizontally accumulated. THE FIX: a dtoeol/dtoeolhc
+  render whose line has no '\n' before txt_end renders from the
+  LINE START (start_line) - the clear and the draw cover the
+  whole row. Plus two bounds in the same class:
+  next_line() now actually honors its documented "or at the end
+  of the text" (the forward walk was unbounded - it crossed the
+  marker into the padding and returned padding addresses as
+  "line starts"), and dsp_line() skips the gap BEFORE reading
+  the first byte (a walk starting inside the gap rendered one
+  stale byte before the jump). Verified: the repro session
+  (4-line "test" file, the macro, nine ^V replays) renders one
+  [EOF] at the tab stops and saves pure tabs; the four gates +
+  smoke 7/7; the 16-scenario grid re-run as the dtoeol
+  regression check. NOT merged - the hardware pass pending.
 
 - 2026-12-01 — The reform carries the paragraph's indent (the
   maintainer's design question: ^B on a long indented line -
