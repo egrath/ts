@@ -40,7 +40,7 @@ static int macro_errflag = FALSE;	/* A replayed command showed an
  * parameters:
  *     None.
  * notes:
- *     Peeks the terminal with a raw nodelay wgetch - the macro feed
+ *     Peeks the terminal with ts_peek_key() - the macro feed
  *     lives above curses and cannot be reached. With the replay
  *     already ended, the ESC/^U case is inert and the drain is a
  *     plain discard (the natural-end caller relies on that).
@@ -51,15 +51,13 @@ static void macro_drain (void)
 
 	do
 	{
-		nodelay (editwin, TRUE);
-		k = wgetch (editwin);
-		nodelay (editwin, FALSE);
-		if (k != ERR && replaying && (k == ESC || k == CNTRL_U))
+		k = ts_peek_key ();
+		if (k != -1 && replaying && (k == ESC || k == CNTRL_U))
 		{
 			replaying = FALSE;	/* The user aborts the replay */
 		}
 	}
-	while (k != ERR);
+	while (k != -1);
 }
 /* #######################################################################
  * static void macro_pass_end (void)
@@ -177,7 +175,7 @@ int macro_esc_peek (void)
 	return (0);
 }
 /* #######################################################################
- * int ts_getkey (WINDOW *w)
+ * int ts_getkey (int w)
  * purpose:
  *     The editor's one input funnel: serve the next macro-feed key
  *     while a replay runs, otherwise read the terminal. Every key
@@ -185,11 +183,11 @@ int macro_esc_peek (void)
  *     replay feeds all readers - menus and prompts consume their
  *     second keys from the feed exactly as they were recorded.
  * returns:
- *     The key code as curses reports it (ASCII or extended KEY_*).
+ *     The key code as the backend reports it (ASCII or TS_KEY_*).
  * parameters:
- *     WINDOW *w: the window to read from (editwin in key_scan,
- *     promptwin in wait_key) - live reads keep the caller's refresh
- *     semantics.
+ *     int w: the window to read from (TS_WIN_EDIT in key_scan,
+ *     TS_WIN_PROMPT in wait_key) - live reads keep the caller's
+ *     refresh semantics.
  * notes:
  *     The pass-boundary bookkeeping (macro_pass_end) lives at the
  *     exhaustion of the feed: a numbered count starts the next pass,
@@ -198,7 +196,7 @@ int macro_esc_peek (void)
  *     recording runs (macro_rec). The funnel never paints - the
  *     callers' display() owns the screen.
  * ####################################################################### */
-int ts_getkey (WINDOW *w)
+int ts_getkey (int w)
 {
 	int	key;
 
@@ -213,7 +211,7 @@ int ts_getkey (WINDOW *w)
 			return (macro_buf[macro_idx++]);
 		}
 	}
-	key = wgetch (w);
+	key = ts_read_key (w);
 	if (recording)
 	{
 		macro_rec (key);
@@ -247,7 +245,7 @@ void macro_rec (int key)
 	if (macro_len >= MACRO_MAX)
 	{
 		recording = FALSE;
-		beep ();
+		ts_beep ();
 		prompt_key ("warning: macro buffer full ");
 	}
 }
@@ -272,7 +270,7 @@ void macro_start (int reps, int until)
 {
 	if (macro_len == 0)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("warning: no macro defined ");
 		return;
 	}
@@ -341,7 +339,7 @@ void macro_replay (void)
 
 	if (macro_len == 0)			/* Nothing recorded: warn, no prompt */
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("warning: no macro defined ");
 		return;
 	}

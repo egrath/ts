@@ -25,10 +25,10 @@ BUILDDIR = build
 TARGET = ${BUILDDIR}/ts
 
 SOURCES = ${SRCDIR}/command.c ${SRCDIR}/data.c ${SRCDIR}/display.c \
-	${SRCDIR}/edit.c ${SRCDIR}/ts.c ${SRCDIR}/help.c ${SRCDIR}/macro.c ${SRCDIR}/search.c ${SRCDIR}/blocks.c ${SRCDIR}/files.c
+	${SRCDIR}/edit.c ${SRCDIR}/ts.c ${SRCDIR}/help.c ${SRCDIR}/macro.c ${SRCDIR}/search.c ${SRCDIR}/blocks.c ${SRCDIR}/files.c ${SRCDIR}/io_curses.c
 
 OBJS = ${BUILDDIR}/command.o ${BUILDDIR}/data.o ${BUILDDIR}/display.o \
-	${BUILDDIR}/edit.o ${BUILDDIR}/ts.o ${BUILDDIR}/help.o ${BUILDDIR}/macro.o ${BUILDDIR}/search.o ${BUILDDIR}/blocks.o ${BUILDDIR}/files.o
+	${BUILDDIR}/edit.o ${BUILDDIR}/ts.o ${BUILDDIR}/help.o ${BUILDDIR}/macro.o ${BUILDDIR}/search.o ${BUILDDIR}/blocks.o ${BUILDDIR}/files.o ${BUILDDIR}/io_curses.o
 
 ################# Do not modify below this line #####################
 
@@ -49,6 +49,7 @@ gcccheck :
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/edit.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/command.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/search.c -o /dev/null
+	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/io_curses.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/help.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/macro.c -o /dev/null
 
@@ -110,5 +111,9 @@ ${BUILDDIR}/blocks.o : ${SRCDIR}/blocks.c ${SRCDIR}/ts.h
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
 
 ${BUILDDIR}/files.o : ${SRCDIR}/files.c ${SRCDIR}/ts.h
+	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
+	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
+
+${BUILDDIR}/io_curses.o : ${SRCDIR}/io_curses.c ${SRCDIR}/ts.h
 	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@

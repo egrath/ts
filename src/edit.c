@@ -154,7 +154,7 @@ void reform (void)
 
 	if (rt_marg == 0)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: need right-margin ");
 		return;
 	}
@@ -264,7 +264,7 @@ void reform (void)
 		if (*txt_ptr != ' ')			/* Error */
 		{
 			txt_y = column (gap_end);
-			beep ();
+			ts_beep ();
 			prompt_key ("warning: can't format text ");
 			return;
 		}
@@ -326,11 +326,11 @@ void mar_rel (void)
 	MRflag = !MRflag;
 	if (MRflag)
 	{
-		stat_print (COLS - 20, "MR", NULL, NULL);
+		stat_print (TS_COLS - 20, "MR", NULL, NULL);
 	}
 	else
 	{
-		stat_print (COLS - 20, "  ", NULL, NULL);
+		stat_print (TS_COLS - 20, "  ", NULL, NULL);
 	}
 }
 /* #######################################################################
@@ -623,7 +623,8 @@ void insert_newline (void)
 void repaint (void)
 {
 	status_line ();
-	wclear (editwin);
+	ts_erase (TS_WIN_EDIT);
+	ts_touch (TS_WIN_EDIT);		/* wclear's repaint-everything semantics */
 	helpstate = REFRESH;
 	disp_mode = dpage;
 }
@@ -664,7 +665,7 @@ void add_text (int ch)
 		ch = (wait_key () & 0x1F);
 		if (ch == 0)			/* Reject ^@: a NUL would break find() */
 		{
-			beep ();
+			ts_beep ();
 			break;
 		}
 		if (ch == '\t')

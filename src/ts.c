@@ -93,16 +93,6 @@ enum filemodes filemode;	/* UNIX/MSDOS/MACINTOSH format */
 int	autofilemode;			/* ENV or command line options override 
 								file mode autodetection */
 
-chtype	STATATTR;			/* Status window video attributes */
-chtype	FLAGATTR;			/* Flag character attributes */
-chtype	PROMPTATTR;			/* Prompt window attributes */
-chtype	CNTLATTR;			/* Control characters */
-chtype	BLOCKATTR;			/* Block text */
-
-WINDOW	*editwin, *promptwin,	/* Curses windows */
-		*statuswin, *helpwin,
-		*rulerwin;		/* Tab ruler below the status line */
-
 struct undelnode *undelptr;
 
 /* #######################################################################
@@ -124,7 +114,7 @@ void edit_exit (int exparm)
 	/* Free any undo entries left (undel() would re-insert the text;
 	 * at exit we only release the memory). */
 	undo_clear ();
-	endwin ();
+	ts_term_done ();
 	printf ("\n");
 	exit (exparm);
 }
@@ -134,7 +124,7 @@ void edit_exit (int exparm)
  *     (Re-)allocate the text buffer with room for allocsize bytes of
  *     file plus EXTRAMEM of working space, and lay out its fixed
  *     furniture: from the top of the buffer, the terminating NUL,
- *     LINES-1 padding newlines and the "[EOF]" marker; txt_beg holds
+ *     TS_LINES-1 padding newlines and the "[EOF]" marker; txt_beg holds
  *     a reserved SENTINEL newline that is never part of the user's
  *     text (save_fname() skips it). The gap initially spans the whole
  *     free area, so the cursor starts on the "[EOF]" marker.
@@ -196,7 +186,7 @@ static int do_alloc (long allocsize)
 	/* Set last part of memory to newlines + [EOF] label
 	   and lastly a NULL so all of text is treated as a string */
 	*txt_end-- = 0;
-	for (i = 1; i <= LINES - 1; i++, txt_end--)
+	for (i = 1; i <= TS_LINES - 1; i++, txt_end--)
 	{
 		*txt_end = '\n';
 	}
@@ -246,7 +236,7 @@ void edit_init (char *v_name)
 	/* Initialize the display variables for screen and cursor */
 	txt_x = txt_y = 1;
 	scr_xbeg = 1; scr_xend = editlines;
-	scr_ybeg = 1; scr_yend = COLS;
+	scr_ybeg = 1; scr_yend = TS_COLS;
 
 	if (do_alloc (0L) == 0)				/* Pre-allocate up to EXTRAMEM */
 	{
@@ -258,7 +248,7 @@ void edit_init (char *v_name)
 	{
 		if (strlen (v_name) >= sizeof (txtname))
 		{
-			beep ();
+			ts_beep ();
 			prompt_key ("error: filename too long ");
 		}
 		else
@@ -429,50 +419,20 @@ int main (int argc, char *argv[])
 		exit (1);
 	}
 
-	/* Initialize 'curses' functions */
-	initscr ();	/* Initialize 'curses' from environment */
+	/* Bring the terminal up (the I/O backend): curses, the windows,
+	 * the modes. TS_COLS/TS_LINES/editlines are set by the backend. */
+	ts_term_init ();
 
-	if (COLS < 80)
+	if (TS_COLS < 80)
 	{
-		endwin ();
-		fprintf (stderr, "TextStar: your terminal definition specifies %d columns.\n", COLS);
+		ts_term_done ();
+		fprintf (stderr, "TextStar: your terminal definition specifies %d columns.\n", TS_COLS);
 		fprintf (stderr, "I need at least 80 columns in order to operate properly.\n");
-		fprintf (stderr, "Current terminal definition is: %s\n", longname ());
+		fprintf (stderr, "Current terminal definition is: %s\n", ts_term_name ());
 		fprintf (stderr,	"Press RETURN: ");
 		fgetc (stdin);
 		exit (3);
 	}
-
-	noecho ();	/* Do not echo characters typed at keyboard */
-	nonl ();		/* Pass ^M thru to TextStar as-is */
-	raw ();
-
-	editlines = LINES - helplines - 2;	/* Status line + ruler on top */
-
-	/* Set up 'curses' windows: */
-	statuswin = newwin (1, COLS, 0, 0);					/* Top line */
-	rulerwin  = newwin (1, COLS, 1, 0);					/* Tab ruler */
-	editwin   = newwin (editlines, COLS, helplines + 2, 0);	/* Next 2 overlap */
-	promptwin = newwin (1, COLS, helplines + 2, 0);
-
-	/* Monochrome video attributes for all platforms */
-	STATATTR   = STATUS_VIDEO;	/* A_UNDERLINE */
-	FLAGATTR   = FLAG_VIDEO;	/* A_NORMAL */
-	PROMPTATTR = PROMPT_VIDEO;	/* A_BOLD */
-	BLOCKATTR  = BLOCK_VIDEO;		/* A_BOLD */
-	CNTLATTR   = CONTROL_VIDEO;		/* A_UNDERLINE */
-
-	/* The status and ruler refreshes must not move the terminal
-	 * cursor (the flicker fix): leave it where the edit window
-	 * puts it. The prompt line is an editing surface and keeps
-	 * its cursor. */
-	leaveok (statuswin, TRUE);
-	leaveok (rulerwin, TRUE);
-
-	/* The status line is plain; the ruler below it is plain too */
-	wattrset (promptwin, PROMPTATTR);
-	keypad (editwin, TRUE);		/* Interpret extended keycodes */
-	keypad (promptwin, TRUE);
 	/* rt_marg stays 0 (no margin) unless -sn was given */
 
 	/* Trap signals to our exit routine that preserves user text */
@@ -535,7 +495,7 @@ void ts_abort (int sig)
 	int n;
 	FILE *probe;
 
-	endwin ();
+	ts_term_done ();
 	printf ("\n");
 
 	if (signal (sig, SIG_IGN) == SIG_ERR)

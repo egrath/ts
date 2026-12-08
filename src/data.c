@@ -860,11 +860,13 @@ int undel_save (char *txt_start, unsigned txt_size,
 	else
 	{
 		free (nodeptr);		/* The text malloc failed; don't leak the node */
-		beep ();
+		ts_beep ();
 		c = toupper (prompt_key ("Can't save text; delete anyway (Y/N)? N\b"));
 		if (c == 'Y')
 		{
-			wechochar (promptwin, c);
+			ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
+			ts_addch (TS_WIN_PROMPT, c);
+			ts_refresh (TS_WIN_PROMPT);
 			return (1);
 		}
 		else

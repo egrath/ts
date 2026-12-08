@@ -181,14 +181,14 @@ int replace (void)
 	getrepkey:
 	if (repkey != '*')
 	{
-		wattron (statuswin, A_BOLD);
+		ts_attr_set (TS_WIN_STATUS, TS_ATTR_BOLD);
 		status (0, "Change (Y/N/*)? N\b", NULL, NULL);
-		stat_print (COLS - 12, "^U to abort", NULL, NULL);
-		wattroff (statuswin, A_BOLD);
+		stat_print (TS_COLS - 12, "^U to abort", NULL, NULL);
+		ts_attr_set (TS_WIN_STATUS, TS_ATTR_NORMAL);
 		disp_mode = dpages;
 		display ();
 		txt_ptr = gap_end;	/* restore txt_ptr */
-		wrefresh (editwin);	/* show cursor location */
+		ts_refresh (TS_WIN_EDIT);	/* show cursor location */
 	}
 	if (repkey != '*')
 	{
@@ -235,7 +235,7 @@ int replace (void)
 		return (0);
 
 	default:			/* Complain if user hits invalid key */
-		beep ();
+		ts_beep ();
 		goto getrepkey;
 	}
 	return (1);			/* Report success */

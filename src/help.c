@@ -103,16 +103,16 @@ void block_hlp (void)
 
 	if (helplines)
 	{
-		do_help (htype, helpwin);		/* Show it in separate window */
+		do_help (htype, TS_WIN_HELP);	/* Show it in separate window */
 	}
 	else
 	{
-		do_help (htype, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
+		do_help (htype, TS_WIN_EDIT);	/* Show in edit window */
+		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
+		ts_clrtoeol (TS_WIN_EDIT);
+		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
 }
@@ -130,16 +130,16 @@ void quick_hlp (void)
 {
 	if (helplines)
 	{
-		do_help (QUICK, helpwin);
+		do_help (QUICK, TS_WIN_HELP);
 	}
 	else
 	{
-		do_help (QUICK, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
+		do_help (QUICK, TS_WIN_EDIT);	/* Show in edit window */
+		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
+		ts_clrtoeol (TS_WIN_EDIT);
+		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
 }
@@ -157,16 +157,16 @@ void onscr_hlp (void)
 {
 	if (helplines)
 	{
-		do_help (ONSCREEN, helpwin);
+		do_help (ONSCREEN, TS_WIN_HELP);
 	}
 	else
 	{
-		do_help (ONSCREEN, editwin);		/* Show in edit window */
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
+		do_help (ONSCREEN, TS_WIN_EDIT);	/* Show in edit window */
+		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
+		ts_clrtoeol (TS_WIN_EDIT);
+		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
 }
@@ -203,8 +203,8 @@ void info_func (void)
 		break;
 	}
 	status (0, "TextStar, version %s", tsrev, NULL);
-	werase (editwin);		/* The info screen hides ALL text */
-	wmove (editwin, 0, 0);
+	ts_erase (TS_WIN_EDIT);		/* The info screen hides ALL text */
+	ts_set_cursor (TS_WIN_EDIT, 0, 0);
 	wp4 ("           Editing: `%s` at line `%u` column `%u`\n", txtname, txt_x, txt_y);		/* show full name */
 	wp2 ("          Modified: `%s`\n", mod ? "Yes" : "No");
 	wp2 ("         File mode: `%s`\n", modestr);
@@ -214,12 +214,12 @@ void info_func (void)
 	wp3 ("      Memory usage: `%u` bytes `%u` free\n",
 	     gap_beg - txt_beg + txt_end - gap_end, gap_end - gap_beg - 1);
 	wp2 ("       Macro steps: `%d`\n", macro_steps ());
-	wp2 ("     Terminal type: `%s`\n", longname ());
-	wattrset (editwin, PROMPTATTR);
-	wmove (editwin, HELP_PROMPT_ROW, 0);
-	wp1 ("Press any key");
-	wattrset (editwin, A_NORMAL);
-	wrefresh (editwin);
+	wp2 ("     Terminal type: `%s`\n", ts_term_name ());
+	ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+	ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
+	ts_clrtoeol (TS_WIN_EDIT);
+	ts_addstr (TS_WIN_EDIT, "Press any key");
+	ts_refresh (TS_WIN_EDIT);
 	wait_key ();					/* Get key */
 	status_line ();
 	disp_mode = dpage;			/* Repaint text */
@@ -245,29 +245,20 @@ void toggle_help (void)
 	if (helplines)
 	{
 		helplines = 0;
-		delwin (helpwin);
 	}
 	else
 	{
 		helplines = 8;
 	}
-	delwin (editwin);			/* Kill current curses windows */
-	delwin (promptwin);
-	editlines = LINES - helplines - 2;	/* Status line + ruler on top */
+	ts_term_layout ();			/* The windows overlap differently now */
 	scr_xend = editlines;
-	/* Set up new windows: */
-	editwin   = newwin (editlines, COLS, helplines + 2, 0);	/* Next 2 overlap */
-	promptwin = newwin (1, COLS, helplines + 2, 0);
-	wattrset (promptwin, A_BOLD);
-	keypad (editwin, TRUE);		/* Interpret extended keycodes */
-	keypad (promptwin, TRUE);
 	prompt (1, "", NULL, NULL, NULL);			/* Avoid autoclear */
 	status_line ();				/* Clear expert help message */
 	disp_mode = dpage;
 }
 
 /* #######################################################################
- * static void help_line (WINDOW *hwindow, int row, char *hline)
+ * static void help_line (int w, int row, char *hline)
  * purpose:
  *     Paint one help-screen line AS-IS at the help block's origin:
  *     the lines are hand-aligned in the docs/help text sources
@@ -278,7 +269,7 @@ void toggle_help (void)
  * returns:
  *     Nothing.
  * parameters:
- *     WINDOW *hwindow: the window to paint into.
+ *     int w: the ts_win window to paint into.
  *     int row: 0-based row in that window.
  *     char *hline: the text (NULL is ignored).
  * notes:
@@ -286,7 +277,7 @@ void toggle_help (void)
  *     before the table paints, and the dead helpwin path repaints
  *     the identical block.
  * ####################################################################### */
-static void help_line (WINDOW *hwindow, int row, char *hline)
+static void help_line (int w, int row, char *hline)
 {
 	int	off;
 
@@ -294,12 +285,12 @@ static void help_line (WINDOW *hwindow, int row, char *hline)
 	{
 		return;
 	}
-	off = COLS > HELPWIDTH ? (COLS - HELPWIDTH) / 2 : 0;
-	wmove (hwindow, row, off);
-	xw_printw (hwindow, hline, NULL, NULL, NULL);
+	off = TS_COLS > HELPWIDTH ? (TS_COLS - HELPWIDTH) / 2 : 0;
+	ts_set_cursor (w, row, off);
+	xw_printw (w, hline, NULL, NULL, NULL);
 }
 /* #######################################################################
- * void do_help (enum helptype helprequest, WINDOW *hwindow)
+ * void do_help (enum helptype helprequest, int w)
  * purpose:
  *     Paint one of the help screens (primary menu, ^Q quick, ^K block,
  *     ^O onscreen) - the seven-line texts are #defined above, command
@@ -310,8 +301,8 @@ static void help_line (WINDOW *hwindow, int row, char *hline)
  * parameters:
  *     enum helptype helprequest: which screen (PRIMARY/QUICK/BLOCK/
  *     ONSCREEN).
- *     WINDOW *hwindow: the window to paint into (helpwin for the
- *     persistent top help, editwin for the timed menus).
+ *     int w: the ts_win window to paint into (TS_WIN_HELP for the
+ *     persistent top help, TS_WIN_EDIT for the timed menus).
  * notes:
  *     The tables are generated from the docs/help text files (12
  *     rows each, authored for 80 columns); each row paints as-is
@@ -322,9 +313,8 @@ static void help_line (WINDOW *hwindow, int row, char *hline)
  *     screen is up, no text shows below it - the text returns via
  *     display() when the screen closes.
  * ####################################################################### */
-void do_help (enum helptype helprequest, WINDOW *hwindow)
+void do_help (enum helptype helprequest, int w)
 {
-	chtype	ULchar = ACS_HLINE;	/* From curses.h */
 	int		i;
 	char	**tab;
 
@@ -348,35 +338,26 @@ void do_help (enum helptype helprequest, WINDOW *hwindow)
 		/*NOTREACHED*/
 		break;
 	}
-	if (hwindow == helpwin)
+	if (w == TS_WIN_HELP)
 	{
-		touchwin (hwindow);
+		ts_touch (w);
 	}
 	else
 	{
-		werase (hwindow);	/* The overlay hides ALL text */
+		ts_erase (w);		/* The overlay hides ALL text */
 	}
 
 	for (i = 0; i < HELP_ROWS; i++)
 	{
-		help_line (hwindow, i, tab[i]);
+		help_line (w, i, tab[i]);
 	}
 
 	helpstate = helprequest;	/* Global flag */
 
-	if (hwindow == helpwin)
+	if (w == TS_WIN_HELP)
 	{
-		wmove (hwindow, helplines - 1, 0);
-		wattron (hwindow, STATATTR);
-		if (STATATTR == A_UNDERLINE)
-		{
-			ULchar = ' ';
-		}
-		for (i = 0; i < COLS ; i++)
-		{
-			waddch (hwindow, ULchar);	/* Underline screen width */
-		}
-		wattroff (hwindow, STATATTR);
-		wrefresh (hwindow);
+		ts_set_cursor (w, helplines - 1, 0);
+		ts_rule (w, STATUS_VIDEO);	/* Underline screen width */
+		ts_refresh (w);
 	}
 }

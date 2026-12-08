@@ -25,7 +25,7 @@
  *     one keystroke and dispatch it - cursor movement, scrolling,
  *     reformatting, help, the two-key menus, toggles, deletions, undo,
  *     and (default case) plain text entry. Also routes the newline
- *     into the buffer and handles KEY_RESIZE repaints.
+ *     into the buffer and handles TS_KEY_RESIZE repaints.
  * returns:
  *     Nothing; the dispatched handler performs the action and leaves
  *     the wanted repaint in disp_mode.
@@ -46,9 +46,9 @@ void key_scan (void)
 	int	old_x;
 	int	ch;
 	int warnflag2;
-	int	peek = ERR;			/* The ESC-sequence peek bytes */
-	int	c2 = ERR;
-	int	c3 = ERR;
+	int	peek = -1;			/* The ESC-sequence peek bytes */
+	int	c2 = -1;
+	int	c3 = -1;
 
 	disp_mode = dnothing;		/* Default to no redisplay */
 
@@ -60,61 +60,61 @@ void key_scan (void)
 	warnflag2 = warnflag;
 	if (warnflag)				/* Avoid instant overwrite of warnings */
 	{
-		ch = ts_getkey (promptwin);
-		wrefresh (editwin);
+		ch = ts_getkey (TS_WIN_PROMPT);
+		ts_refresh (TS_WIN_EDIT);
 		warnflag = 0;
 	}
 	else
 	{
-		ch = ts_getkey (editwin);	/* Await keystroke */
+		ch = ts_getkey (TS_WIN_EDIT);	/* Await keystroke */
 	}
 	switch (ch)
 	{
 
 	/* --------- CURSOR MOVEMENT COMMANDS --------- */
 	case CNTRL_E:					/* up */
-	case KEY_UP:
+	case TS_KEY_UP:
 		txt_x = move_x (txt_x - 1);
 		break;
 
 	case CNTRL_X:					/* down */
-	case KEY_DOWN:
+	case TS_KEY_DOWN:
 		txt_x = move_x (txt_x + 1);
 		break;
 
 	case CNTRL_S:					/* left char */
-	case KEY_LEFT:
+	case TS_KEY_LEFT:
 		txt_y = move_y (moveback, movechar);
 		break;
 
 	case CNTRL_D:					/* right char */
-	case KEY_RIGHT:
+	case TS_KEY_RIGHT:
 		txt_y = move_y (movefwd, movechar);
 		break;
 
 	case CNTRL_A:					/* back word */
-	case KEY_SLEFT:
+	case TS_KEY_SLEFT:
 		txt_y = move_y (moveback, moveword);
 		break;
 
 	case CNTRL_F:					/* forward word */
-	case KEY_SRIGHT:
+	case TS_KEY_SRIGHT:
 		txt_y = move_y (movefwd, moveword);
 		break;
 
-	case KEY_HOME:					/* Home = start of line (^Q S) */
+	case TS_KEY_HOME:					/* Home = start of line (^Q S) */
 		txt_y = line_y (1);
 		break;
 
-	case KEY_END:					/* End = end of line (^Q D) */
+	case TS_KEY_END:					/* End = end of line (^Q D) */
 		txt_y = line_y (INT_MAX);	/* No cap: lines can be very long */
 		break;
 
 	/* --------- SCROLLING --------- */
 
 	case CNTRL_Z: 			/* Forward line */
-	case KEY_SUSPEND:       /* Workaround: ncurses maps ^z to this */
-	case KEY_SF:
+	case TS_KEY_SUSPEND:       /* Workaround: ncurses maps ^z to this */
+	case TS_KEY_SF:
 		old_x = txt_x;
 		scr_xbeg++;
 		disp_mode = dscrlup;
@@ -130,7 +130,7 @@ void key_scan (void)
 		break;
 
 	case CNTRL_W:			/* Back line */
-	case KEY_SR:
+	case TS_KEY_SR:
 		if (scr_xbeg > 1)
 		{
 			scr_xbeg--;
@@ -144,7 +144,7 @@ void key_scan (void)
 		break;
 
 	case CNTRL_C:			/* Forward page */
-	case KEY_NPAGE:
+	case TS_KEY_NPAGE:
 		old_x = txt_x;		/* old cursor line */
 		txt_x = move_x (txt_x + editlines - 1); /* calc new cursor ln */
 		scr_xbeg += txt_x - old_x;	/* add lines to screen */
@@ -152,7 +152,7 @@ void key_scan (void)
 		break;
 
 	case CNTRL_R:			/* Back page */
-	case KEY_PPAGE:
+	case TS_KEY_PPAGE:
 		old_x = txt_x;
 		txt_x = move_x (txt_x - (editlines - 1));
 		old_x -= txt_x;
@@ -168,18 +168,17 @@ void key_scan (void)
 
 	/* --------- HELP --------- */
 	case CNTRL_J:
-	case KEY_HELP:
+	case TS_KEY_HELP:
 		if (helplines)	/* Help already present */
 		{
 			key_err ();
 			break;
 		}
-		do_help (PRIMARY, editwin);
-		wattrset (editwin, PROMPTATTR);
-		wmove (editwin, HELP_PROMPT_ROW, 0);
-		wp1 ("Press any key");
-		wattrset (editwin, A_NORMAL);
-		wrefresh (editwin);
+		do_help (PRIMARY, TS_WIN_EDIT);
+		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
+		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_refresh (TS_WIN_EDIT);
 		ch = wait_key ();
 		if ((ch < 255) && (ch >= '@'))
 		{
@@ -208,7 +207,7 @@ void key_scan (void)
 
 	case CNTRL_L:
 	case 0x1C:			/* "^\" in case ^L is arrow key */
-	case KEY_SFIND:
+	case TS_KEY_SFIND:
 		rep_find ();
 		break;
 
@@ -241,19 +240,17 @@ void key_scan (void)
 		}
 		/* Peek past the ESC, non-blocking: the terminal sends
 		 * a sequence as one write, so the bytes are queued
-		 * already. A lone ESC peeks ERR and opens the menu
+		 * already. A lone ESC peeks -1 and opens the menu
 		 * with no delay. */
-		nodelay (editwin, TRUE);
-		peek = wgetch (editwin);
+		peek = ts_peek_key ();
 		if (peek == '[')		/* A CSI sequence */
 		{
-			c2 = wgetch (editwin);
+			c2 = ts_peek_key ();
 			if (c2 == '3')
 			{
-				c3 = wgetch (editwin);
+				c3 = ts_peek_key ();
 				if (c3 == '~')	/* ESC [ 3 ~ = DEL key */
 				{
-					nodelay (editwin, FALSE);
 					/* The peek bypasses the funnel -
 					 * record the tail explicitly so a
 					 * replay can feed it back. */
@@ -265,20 +262,19 @@ void key_scan (void)
 				}
 			}
 		}
-		nodelay (editwin, FALSE);
 		/* Not our sequence: give the bytes back (LIFO, skipping
-		 * ERR) and run the menu - the old behavior verbatim. */
-		if (c3 != ERR)
+		 * -1) and run the menu - the old behavior verbatim. */
+		if (c3 != -1)
 		{
-			ungetch (c3);
+			ts_unread_key (c3);
 		}
-		if (c2 != ERR)
+		if (c2 != -1)
 		{
-			ungetch (c2);
+			ts_unread_key (c2);
 		}
-		if (peek != ERR)
+		if (peek != -1)
 		{
-			ungetch (peek);
+			ts_unread_key (peek);
 		}
 		warning ("ESC-");
 		k_key ();
@@ -302,16 +298,16 @@ void key_scan (void)
 
 	/* --------- TOGGLES --------- */
 
-	case KEY_IC:				/* INSert on/off */
-	case KEY_EIC:
+	case TS_KEY_IC:				/* INSert on/off */
+	case TS_KEY_EIC:
 		insflag = !insflag;
 		if (insflag)
 		{
-			stat_print (COLS - 24, "INS", NULL, NULL);
+			stat_print (TS_COLS - 25, "INS", NULL, NULL);
 		}
 		else
 		{
-			stat_print (COLS - 24, "OVR", NULL, NULL);
+			stat_print (TS_COLS - 25, "OVR", NULL, NULL);
 		}
 		break;
 
@@ -321,8 +317,8 @@ void key_scan (void)
 
 	/* --------- TEXT DELETION --------- */
 
-	case KEY_BACKSPACE:
-	case KEY_DC:
+	case TS_KEY_BACKSPACE:
+	case TS_KEY_DC:
 	case BS:				/* Destructive BS */
 	case DEL:				/* delete key */
 		del_left ();
@@ -351,7 +347,7 @@ void key_scan (void)
 		break;
 
 	case CNTRL_Y:			/* Delete cursor line */
-	case KEY_DL:
+	case TS_KEY_DL:
 		del_line ();
 		break;
 
@@ -362,7 +358,7 @@ void key_scan (void)
 
 	/* --------- TEXT ENTRY --------- */
 
-	case KEY_ENTER:
+	case TS_KEY_ENTER:
 	case '\r':			/* RETURN key */
 		if (warnflag2)	/* CR removes warnings */
 		{
@@ -381,8 +377,8 @@ void key_scan (void)
 		}
 		/* FALLTHRU */
 	default:
-#ifdef KEY_RESIZE
-		if (ch == KEY_RESIZE)	/* Terminal was resized */
+#ifdef TS_KEY_RESIZE
+		if (ch == TS_KEY_RESIZE)	/* Terminal was resized */
 		{
 			repaint ();
 			break;
@@ -499,8 +495,8 @@ void q_key (void)
 #ifdef UNIX
 		if (alarm (0) == 0)		/* Clock expired */
 		{
-			wrefresh (helpwin);
-			wrefresh (promptwin);
+			ts_refresh (TS_WIN_HELP);
+			ts_refresh (TS_WIN_PROMPT);
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else
@@ -516,13 +512,13 @@ void q_key (void)
 	switch (keyin)
 	{
 	case CNTRL_R:			/* To beginning of file: line 1, column 1 */
-	case KEY_PPAGE:
+	case TS_KEY_PPAGE:
 		txt_x = move_x (0);
 		txt_y = line_y (1);
 		break;
 
 	case CNTRL_C:			/* To end of file: last line, last column */
-	case KEY_NPAGE:
+	case TS_KEY_NPAGE:
 		do
 		{
 			old_x = txt_x;
@@ -540,12 +536,12 @@ void q_key (void)
 		break;
 
 	case CNTRL_S:			/* To start of line */
-	case KEY_LEFT:
+	case TS_KEY_LEFT:
 		txt_y = line_y (1);
 		break;
 
 	case CNTRL_D:			/* To end of line */
-	case KEY_RIGHT:
+	case TS_KEY_RIGHT:
 		txt_y = line_y (INT_MAX);	/* No cap: lines can be very long */
 		break;
 
@@ -557,11 +553,11 @@ void q_key (void)
 		insflag = !insflag;
 		if (insflag)
 		{
-			stat_print (COLS - 24, "INS", NULL, NULL);
+			stat_print (TS_COLS - 25, "INS", NULL, NULL);
 		}
 		else
 		{
-			stat_print (COLS - 24, "OVR", NULL, NULL);
+			stat_print (TS_COLS - 25, "OVR", NULL, NULL);
 		}
 		break;
 
@@ -580,7 +576,7 @@ void q_key (void)
 		break;
 
 	case CNTRL_Y:			/* Delete to end of line */
-	case KEY_DC:
+	case TS_KEY_DC:
 		temp_ptr = gap_end;
 		while (gap_end < txt_end && *gap_end != '\n')
 		{
@@ -635,8 +631,8 @@ void k_key (void)
 #ifdef UNIX
 		if (alarm (0) == 0)		/* Clock expired */
 		{
-			wrefresh (helpwin);
-			wrefresh (promptwin);
+			ts_refresh (TS_WIN_HELP);
+			ts_refresh (TS_WIN_PROMPT);
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else
@@ -761,8 +757,8 @@ void o_key (void)
 #ifdef UNIX
 		if (alarm (0) == 0)		/* Clock expired */
 		{
-			wrefresh (helpwin);
-			wrefresh (promptwin);
+			ts_refresh (TS_WIN_HELP);
+			ts_refresh (TS_WIN_PROMPT);
 			keyin = wait_key ();	/* ..so get input again */
 		}
 #else

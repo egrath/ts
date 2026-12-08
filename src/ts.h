@@ -23,65 +23,87 @@
 
 /* ================== GLOBAL INCLUDES ================= */
 
+/* NOTE: curses.h is NOT included here on purpose: curses is only one
+ * I/O backend (src/io_curses.c), and the core must not know it
+ * exists. The core talks to the terminal through the ts_ functions
+ * below; a different backend (io_vms.c, io_panos.c, ...) implements
+ * the same surface without curses. */
+
 #include <limits.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
 #include <ctype.h>
-#ifdef ULTRIX
-#include <cursesX.h>
-/* ULTRIX cursesX.h declares almost nothing: initscr/newwin/subwin/newpad,
- * longname/erasechar/killchar, wgetch/newterm - plus macros. Everything
- * else TextStar calls is prototyped here - except ungetch and curs_set,
- * which cursesX.a does not IMPLEMENT either: display.c carries local
- * shim definitions for both (the pushback stack + the cursor no-op). */
-extern int beep (void);
-extern int delwin (WINDOW *);
-extern int endwin (void);
-extern int idlok (WINDOW *, int);
-extern int keypad (WINDOW *, int);
-extern int mvwprintw (WINDOW *, int, int, ...);
-extern int nodelay (WINDOW *, int);
-extern int noecho (void);
-extern int nonl (void);
-extern int overwrite (WINDOW *, WINDOW *);
-extern int curs_set (int);
-extern int doupdate (void);
-extern int wnoutrefresh (WINDOW *);
-extern int leaveok (WINDOW *, bool);
-extern int raw (void);
-extern int touchwin (WINDOW *);
-extern int ungetch (int);
-extern int waddch (WINDOW *, chtype);
-extern int waddstr (WINDOW *, char *);
-extern int wattroff (WINDOW *, int);
-extern int wattron (WINDOW *, int);
-extern int wattrset (WINDOW *, int);
-extern int wclear (WINDOW *);
-extern int wclrtoeol (WINDOW *);
-extern int wdelch (WINDOW *);
-extern int wdeleteln (WINDOW *);
-extern int werase (WINDOW *);
-extern int winsertln (WINDOW *);
-extern int wmove (WINDOW *, int, int);
-extern int wrefresh (WINDOW *);
-#else
-#include <curses.h>
-#endif
+#include <signal.h>
+
 #include <signal.h>
 
 /* ===================== GLOBAL DEFINES =================== */
 
-/* Video attributes (monochrome) */
+#ifndef TRUE
+#define TRUE	1
+#define	FALSE	0
+#endif
 
-#define	STATUS_VIDEO	A_UNDERLINE	/* Status line	*/
-#define	CONTROL_VIDEO	A_UNDERLINE	/* Control characters */
-#define	FLAG_VIDEO		A_NORMAL	/* "<" flags	*/
-#define	PROMPT_VIDEO	A_BOLD		/* Prompts	*/
-#define	BLOCK_VIDEO		A_BOLD		/* Block text	*/
-#define	EOF_VIDEO		A_BOLD		/* [EOF] marker	*/
+/* ====================== I/O BACKEND ===================== */
+/*
+ * The terminal-independent vocabulary of the I/O layer. Everything
+ * here is implemented by the ONE backend file that is linked in
+ * (src/io_curses.c today); the core never includes curses.h.
+ */
+
+/* Video attributes: bit flags, combinable with | */
+#define	TS_ATTR_NORMAL	0x00
+#define	TS_ATTR_BOLD	0x01
+#define	TS_ATTR_UL	0x02		/* underline */
+#define	TS_ATTR_REV	0x04		/* reverse video */
+
+/* The semantic attributes (what each screen element wears) */
+#define	STATUS_VIDEO	TS_ATTR_UL	/* Status line	*/
+#define	CONTROL_VIDEO	TS_ATTR_UL	/* Control characters */
+#define	FLAG_VIDEO	TS_ATTR_NORMAL	/* "<" flags	*/
+#define	PROMPT_VIDEO	TS_ATTR_BOLD	/* Prompts	*/
+#define	BLOCK_VIDEO	TS_ATTR_BOLD	/* Block text	*/
+#define	EOF_VIDEO	TS_ATTR_BOLD	/* [EOF] marker	*/
+
+/* The windows: a fixed set, opaque handles in the backend */
+enum ts_win
+{
+	TS_WIN_STATUS,		/* Top line */
+	TS_WIN_RULER,		/* Tab ruler below it */
+	TS_WIN_EDIT,		/* The text */
+	TS_WIN_PROMPT,		/* Overlaps the edit window's first row */
+	TS_WIN_HELP,		/* The persistent help window (when on) */
+	TS_WIN_COUNT
+};
+
+/* Extended key codes: the backend translates whatever the terminal
+ * delivers into these; 0x00-0xFF are literal characters. */
+#define	TS_KEY_DOWN		0x101
+#define	TS_KEY_UP		0x102
+#define	TS_KEY_LEFT		0x103
+#define	TS_KEY_RIGHT	0x104
+#define	TS_KEY_HOME		0x105
+#define	TS_KEY_END		0x106
+#define	TS_KEY_NPAGE	0x107
+#define	TS_KEY_PPAGE	0x108
+#define	TS_KEY_IC		0x109		/* insert char */
+#define	TS_KEY_EIC		0x10a		/* exit insert (shift-IC) */
+#define	TS_KEY_DC		0x10b		/* delete char */
+#define	TS_KEY_DL		0x10c		/* delete line */
+#define	TS_KEY_BACKSPACE	0x10d
+#define	TS_KEY_ENTER	0x10e
+#define	TS_KEY_SLEFT	0x10f		/* shift-left */
+#define	TS_KEY_SRIGHT	0x110		/* shift-right */
+#define	TS_KEY_SR		0x111		/* scroll up one line */
+#define	TS_KEY_SF		0x112		/* scroll down one line */
+#define	TS_KEY_SFIND	0x113
+#define	TS_KEY_HELP		0x114
+#define	TS_KEY_SUSPEND	0x115
+#define	TS_KEY_RESIZE	0x116		/* the terminal was resized */
 
 #ifndef max
 #define max(a,b) (((a)>(b))?(a):(b))
@@ -133,25 +155,6 @@ extern int wrefresh (WINDOW *);
 
 #ifndef PATH_MAX
 #define PATH_MAX 260
-#endif
-
-#ifndef ACS_HLINE
-# define ACS_HLINE '-'
-#endif
-
-/* ULTRIX curses lacks the extended key codes and wechochar():
- * the emulated codes are never delivered by the terminal, so the
- * affected switch cases simply stay dead on that platform. */
-#ifdef ULTRIX
-# define KEY_SLEFT 0770		/* Not available, so disable these */
-# define KEY_SRIGHT 0771
-# define KEY_SUSPEND 0776
-# define KEY_HELP 0772
-# define KEY_SFIND 0773
-# ifndef KEY_END			/* Home/End line keys */
-#  define KEY_END 0552
-# endif
-# define wechochar(win, ch) (waddch (win, ch), wrefresh (win))
 #endif
 
 /* ================= GLOBAL VARIABLES ================= */
@@ -216,10 +219,6 @@ extern	int		warnflag;		/* A warning is present */
 extern	int		helplines;		/* Lines of help to display */
 extern	int		editlines;		/* Varies with helplines */
 
-extern	WINDOW	*editwin, *promptwin,	/* Curses windows */
-		*statuswin, *helpwin,
-		*rulerwin;		/* Tab ruler below the status line */
-
 enum mvmode	/* Global flags for move_y() */
 {
 	moveword, movechar
@@ -228,12 +227,6 @@ enum mvdir
 {
 	moveback, movefwd
 };
-
-extern	chtype	STATATTR;	/* Status window video attributes */
-extern	chtype	FLAGATTR;	/* Flag character video attributes */
-extern	chtype	PROMPTATTR;	/* Prompt video attributes */
-extern	chtype	BLOCKATTR;	/* Block text attributes */
-extern	chtype	CNTLATTR;	/* Control characters */
 
 /*
  * Global flags for display(). *NOTE - these values are ORDINAL*:
@@ -321,21 +314,21 @@ extern void warning (char *strptr);
 extern int prompt_st (char *st1, char *st2, char *inputst, int inlen);
 extern int prompt_key (char *strptr);
 extern void display (void);
-extern void xw_printw (WINDOW *xwindow, char *string1, ...);
+extern void xw_printw (int w, char *string1, ...);
 extern void val_err (void), not_found (void), key_err (void), tpa_err (void);
 
 /* help.c - the overlay screens: the help tables, do_help, the
  * per-menu help showers, the persistent-help toggle, the info
  * screen. */
 extern int blk_err (char level);
-extern void do_help (enum helptype helprequest, WINDOW *hwindow);
+extern void do_help (enum helptype helprequest, int w);
 extern void block_hlp (void), quick_hlp (void), onscr_hlp (void);
 extern void info_func (void);
 extern void toggle_help (void);
 
 /* macro.c - macro recording and replay; ts_getkey is the one input
  * funnel every key read goes through. */
-extern int ts_getkey (WINDOW *w);
+extern int ts_getkey (int w);
 extern int macro_entry (void);
 extern int macro_replaying (void);
 extern int macro_esc_peek (void);
@@ -388,9 +381,40 @@ extern void ts_abort (int sig);
 extern void key_scan (void);
 extern void q_key (void), k_key (void), o_key (void);
 
+/* Terminal size: the backend keeps these current (init + resize). */
+extern	int	TS_COLS, TS_LINES;
+
+/* ============== I/O BACKEND PROTOTYPES (io_curses.c) =============== */
+
+extern void ts_term_init (void);		/* curses in, windows, modes */
+extern void ts_term_layout (void);		/* window geometry (help mode) */
+extern void ts_term_done (void);		/* endwin */
+extern void ts_set_cursor (int w, int row, int col);
+extern void ts_attr_set (int w, unsigned attr);	/* the window's attr state */
+extern void ts_attr_on (int w, unsigned attr);
+extern void ts_attr_off (int w, unsigned attr);
+extern void ts_addch (int w, int ch);		/* wears the state */
+extern void ts_addstr (int w, char *s);		/* wears the state */
+extern void ts_put_cell (int w, int ch, unsigned attr);	/* explicit, ignores the state */
+extern void ts_copy_bg (void);			/* the prompt underlay quirk */
+extern void ts_touch (int w);			/* mark the window changed */
+extern void ts_clrtoeol (int w);
+extern void ts_erase (int w);
+extern void ts_rule (int w, unsigned attr);	/* a full-width line */
+extern void ts_update (int w);			/* wnoutrefresh */
+extern void ts_flush (void);			/* doupdate */
+extern void ts_refresh (int w);			/* wrefresh */
+extern void ts_scroll_ok (int w, int on);	/* hardware-scroll permission */
+extern int ts_read_key (int w);			/* blocking, translated */
+extern int ts_peek_key (void);			/* non-blocking, -1 = none */
+extern void ts_unread_key (int k);		/* push back (LIFO) */
+extern void ts_beep (void);
+extern char * ts_term_name (void);	/* the terminal's verbose name */
+extern void ts_cursor_visible (int on);
+
 /* ===================== GLOBAL MACROS ==================== */
 
-#define wp1(str1) wclrtoeol (editwin); xw_printw (editwin, str1)
+#define wp1(str1) ts_clrtoeol (TS_WIN_EDIT); xw_printw (TS_WIN_EDIT, str1)
 
 /* The "press any key" row on the overlay help and info screens:
  * 0-based in the edit window - with the 80x12 help block on
@@ -398,8 +422,8 @@ extern void q_key (void), k_key (void), o_key (void);
  * terminal: content, one blank row, the prompt - the same row
  * for the help tables and the ^K-I info screen. */
 #define HELP_PROMPT_ROW 13
-#define wp2(str1, str2) wclrtoeol (editwin); xw_printw (editwin, str1, str2)
-#define wp3(str1, str2, str3) wclrtoeol (editwin); \
-	xw_printw (editwin, str1, str2, str3)
-#define wp4(str1, str2, str3, str4) wclrtoeol (editwin); \
-	xw_printw (editwin, str1, str2, str3, str4)
+#define wp2(str1, str2) ts_clrtoeol (TS_WIN_EDIT); xw_printw (TS_WIN_EDIT, str1, str2)
+#define wp3(str1, str2, str3) ts_clrtoeol (TS_WIN_EDIT); \
+	xw_printw (TS_WIN_EDIT, str1, str2, str3)
+#define wp4(str1, str2, str3, str4) ts_clrtoeol (TS_WIN_EDIT); \
+	xw_printw (TS_WIN_EDIT, str1, str2, str3, str4)

@@ -61,3 +61,7 @@ $(BUILDDIR)/blocks.obj : $(SRCDIR)/blocks.c $(SRCDIR)/ts.h
 $(BUILDDIR)/files.obj : $(SRCDIR)/files.c $(SRCDIR)/ts.h
 	@mkdir -p $(BUILDDIR)
 	$(CC) $(CFLAGS) $(SRCDIR)/files.c -fo=$@
+
+$(BUILDDIR)/io_curses.obj : $(SRCDIR)/io_curses.c $(SRCDIR)/ts.h
+	@mkdir -p $(BUILDDIR)
+	$(CC) $(CFLAGS) $(SRCDIR)/io_curses.c -fo=$@

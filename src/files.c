@@ -186,7 +186,9 @@ static char overwrite_query (void)
 	c = toupper (prompt_key ("File exists; Overwrite (Y/N)? N\b"));
 	if (c == 'Y')
 	{
-		wechochar (promptwin, c);
+		ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
+		ts_addch (TS_WIN_PROMPT, c);
+		ts_refresh (TS_WIN_PROMPT);
 	}
 	return (c);
 }
@@ -341,7 +343,7 @@ int save (char *s_name, char *s_type)
 	/* This should never happen: */
 	if (strlen (s_name) == 0)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: no name given ");
 		return (0);
 	}
@@ -370,7 +372,7 @@ int save (char *s_name, char *s_type)
 #endif
 	if (s_file == (FILE *) NULL)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: failed to write to file ");
 		status_line ();	/* restore */
 		return (0);
@@ -419,7 +421,7 @@ int save (char *s_name, char *s_type)
 	}
 	if (ioerr)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: failed to write to file ");
 #ifdef UNIX
 		if (atomic)
@@ -449,7 +451,7 @@ int save (char *s_name, char *s_type)
 		if (rename (tmpname, s_name) != 0)
 		{
 			remove (tmpname);
-			beep ();
+			ts_beep ();
 			prompt_key ("error: failed to rename file ");
 			status_line ();
 			return (0);
@@ -516,7 +518,7 @@ int load (char *l_name)
 			}
 			if (gap_beg + 1 >= gap_end)
 			{
-				beep ();
+				ts_beep ();
 				prompt_key ("error: file too big ");
 				gap_beg = old_beg;
 				fclose (l_file);
@@ -550,7 +552,7 @@ int load (char *l_name)
 	}
 	if (ferror (l_file))			/* Read error, not clean EOF */
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: failed to read from file ");
 		gap_beg = old_beg;			/* Keep nothing of a partial read */
 		fclose (l_file);
@@ -607,7 +609,7 @@ void set_file_mode (void)
 	case ' ':
 		break;
 	default :
-		beep ();
+		ts_beep ();
 		break;
 	}
 }
@@ -706,16 +708,16 @@ void do_shell (void)
 		return;
 	}
 
-	wattrset (editwin, STATATTR | A_BOLD);
-	wmove (editwin, 1, 0);
-	wclrtoeol (editwin);
+	ts_attr_set (TS_WIN_EDIT, STATUS_VIDEO | TS_ATTR_BOLD);
+	ts_set_cursor (TS_WIN_EDIT, 1, 0);
+	ts_clrtoeol (TS_WIN_EDIT);
 #ifdef UNIX
-	waddstr (editwin, "Hit ENTER for interactive shell, append \">\" for shell input");
+	ts_addstr (TS_WIN_EDIT, "Hit ENTER for interactive shell, append \">\" for shell input");
 #else
-	waddstr (editwin, "Hit ENTER for interactive shell");
+	ts_addstr (TS_WIN_EDIT, "Hit ENTER for interactive shell");
 #endif
-	wrefresh (editwin);
-	wattrset (editwin, A_NORMAL);
+	ts_refresh (TS_WIN_EDIT);
+	ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 	disp_mode = dpage;
 
 	result = prompt_st ("Shell command: ", "", respptr, respsiz);
@@ -810,7 +812,7 @@ void do_shell (void)
 	else
 #endif
 	{
-		endwin ();
+		ts_term_done ();
 
 		fputs ("\n\n", stderr);
 		if (strlen (respptr) == 0)

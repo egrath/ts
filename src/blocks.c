@@ -47,7 +47,9 @@ void writeblk (void)
 				"File exists; O(verwrite)/A(ppend)/Q(uit)? Q\b"));
 			if (c == 'A' || c == 'O')
 			{
-				wechochar (promptwin, c);
+				ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
+		ts_addch (TS_WIN_PROMPT, c);
+		ts_refresh (TS_WIN_PROMPT);
 			}
 			switch (c)
 			{
@@ -97,7 +99,7 @@ void readblk (void)
 		}
 		else						/* No file */
 		{
-			beep ();
+			ts_beep ();
 			prompt_key ("error: file not found ");
 		}
 	}
@@ -131,7 +133,7 @@ static int blk_clamp (void)
 	}
 	if (blk_beg > blk_end)
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: block range invalid ");
 		return (0);
 	}

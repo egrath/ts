@@ -28,7 +28,7 @@
  * ####################################################################### */
 void val_err (void)
 {
-	beep ();
+	ts_beep ();
 	prompt_key ("error: numeral expected ");
 }
 
@@ -43,7 +43,7 @@ void val_err (void)
  * ####################################################################### */
 void not_found (void)
 {
-	beep ();
+	ts_beep ();
 	prompt_key ("search text not found ");
 }
 /* #######################################################################
@@ -67,7 +67,7 @@ int blk_err (char level)
 	     (gap_end <= blk_end))	|| 					/* In block */
 	    (blk_beg < txt_beg) || (blk_end > txt_end))	/* No block */
 	{
-		beep ();
+		ts_beep ();
 		prompt_key ("error: block range invalid ");
 		return (1);
 	}
@@ -87,7 +87,7 @@ int blk_err (char level)
  * ####################################################################### */
 void key_err (void)
 {
-	beep ();
+	ts_beep ();
 	prompt_key ("warning: unknown key command ");
 }
 /* #######################################################################
@@ -102,7 +102,7 @@ void key_err (void)
  * ####################################################################### */
 void tpa_err (void)
 {
-	beep ();
+	ts_beep ();
 	prompt_key ("error: out of memory ");
 }
 /* #######################################################################
@@ -126,95 +126,37 @@ char abandon (void)
 	c = toupper (prompt_key ("File modified; Abandon (Y/N)? N\b"));
 	if (c == 'Y')
 	{
-		wechochar (promptwin, c);
+		ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
+		ts_addch (TS_WIN_PROMPT, c);
+		ts_refresh (TS_WIN_PROMPT);
 	}
 	return (c);
 }
-#ifdef ULTRIX
-/* ================ ULTRIX cursesX compatibility shims =================== */
-/* DEC's libcursesX.a implements neither ungetch nor curs_set (the
- * prototypes live in ts.h). TextStar needs exactly two behaviors:
- * the ESC-sequence peek pushback (key_scan) and the cursor-
- * visibility bracket around display()'s update. */
-
-static int ustack[8];			/* The ungetch pushback (LIFO) */
-static int ucount = 0;
-
-/* #######################################################################
- * int ungetch (int c)
- * purpose:
- *     The ULTRIX cursesX compatibility shim: push one key code back
- *     onto TextStar's own LIFO stack; wait_key() serves it before
- *     reading the terminal. key_scan's ESC-sequence peek pushes up
- *     to three bytes back and the menu's first wait_key() consumes
- *     them.
- * returns:
- *     OK, or ERR when the stack is full.
- * parameters:
- *     int c: the key code (already keypad-translated).
- * notes:
- *     The pushback can only pend between key_scan's ESC peek and
- *     the menu's first read - no other reader can race it.
- * ####################################################################### */
-int ungetch (int c)
-{
-	if (ucount >= 8)
-	{
-		return (ERR);
-	}
-	ustack[ucount++] = c;
-	return (OK);
-}
-
-/* #######################################################################
- * int curs_set (int mode)
- * purpose:
- *     The ULTRIX cursesX compatibility shim: DEC's curses has no
- *     cursor-visibility control, so this is a documented no-op -
- *     the same limitation class as terminals without the civis
- *     capability.
- * returns:
- *     OK always (the callers ignore the return in any case).
- * parameters:
- *     int mode: 0 = invisible, 1 = visible (ignored).
- * ####################################################################### */
-int curs_set (int mode)
-{
-	(void) mode;
-	return (OK);
-}
-#endif
-
 /* #######################################################################
  * int wait_key (void)
  * purpose:
  *     Await one keystroke, reading from the prompt window.
  * returns:
- *     The key code as curses reports it (ASCII or extended KEY_*).
+ *     The key code as the backend reports it (ASCII or TS_KEY_*).
  * parameters:
  *     None.
  * notes:
  *     The two-key menus (^Q/^K/^O) take their second key here so the
- *     help-window repaint does not steal focus. On ULTRIX the
- *     ungetch() pushback stack is served first. The read itself goes
+ *     help-window repaint does not steal focus. The read itself goes
  *     through the ts_getkey() funnel - during a replay the macro
- *     feed is served before the terminal is touched.
+ *     feed is served before the terminal is touched. The ungetch
+ *     pushback (key_scan's ESC peek) is served inside the backend.
  * ####################################################################### */
 int wait_key (void)
 {
-#ifdef ULTRIX
-	if (ucount > 0)				/* The ungetch pushback first */
-	{
-		return (ustack[--ucount]);
-	}
-#endif
-	return (ts_getkey (promptwin));
+	return (ts_getkey (TS_WIN_PROMPT));
 }
+
 /* #######################################################################
  * static void status_macro (int force)
  * purpose:
  *     Refresh the macro indicator of the status line (at column
- *     COLS - 16): "REC" while a recording runs, "PLY" while a macro
+ *     TS_COLS - 16): "REC" while a recording runs, "PLY" while a macro
  *     replays, blanks otherwise.
  * returns:
  *     Nothing.
@@ -241,15 +183,17 @@ static void status_macro (int force)
 	char	*ind;
 
 	state = macro_state ();
-	if (!force && state == last_state && COLS == last_cols)
+	if (!force && state == last_state && TS_COLS == last_cols)
 	{
 		return;
 	}
 	last_state = state;
-	last_cols = COLS;
+	last_cols = TS_COLS;
 	ind = (state == 1) ? "REC" : ((state == 2) ? "PLY" : "   ");
-	mvwprintw (statuswin, 0, COLS - 16, "%s", ind);
-	wnoutrefresh (statuswin);		/* Virtual: display() places the cursor */
+	ts_attr_set (TS_WIN_STATUS, TS_ATTR_NORMAL);
+	ts_set_cursor (TS_WIN_STATUS, 0, TS_COLS - 16);
+	ts_addstr (TS_WIN_STATUS, ind);
+	ts_update (TS_WIN_STATUS);		/* Virtual: display() places the cursor */
 }
 
 /* #######################################################################
@@ -270,13 +214,11 @@ void out_char (char a)
 	if ((blk_beg <= gap_beg) && (blk_end > gap_beg))
 	{
 		/* Must highlight if within block */
-		/*	wattron(editwin, BLOCKATTR);*/
-		waddch (editwin, (chtype) a | BLOCKATTR);
+		ts_put_cell (TS_WIN_EDIT, a, BLOCK_VIDEO);
 	}
 	else
 	{
-		/*	wattroff(editwin, BLOCKATTR);*/
-		waddch (editwin, a);
+		ts_addch (TS_WIN_EDIT, a);
 	}
 }
 /* #######################################################################
@@ -294,15 +236,19 @@ void out_char (char a)
  * ####################################################################### */
 void stat_print (int col, char *st1, char *st2, char *st3)
 {
-	mvwprintw (statuswin, 0, col, st1, st2, st3);
-	wrefresh (statuswin);
+	char	buf[TXTNAME_SIZE + 128];
+
+	sprintf (buf, st1, st2, st3);
+	ts_set_cursor (TS_WIN_STATUS, 0, col);
+	ts_addstr (TS_WIN_STATUS, buf);
+	ts_refresh (TS_WIN_STATUS);
 }
 
 /* #######################################################################
  * static void status_linecol (int force)
  * purpose:
  *     Refresh the "L n C n" fragment of the status line (at column
- *     COLS - 50): the cursor line and column, followed by the mode
+ *     TS_COLS - 50): the cursor line and column, followed by the mode
  *     indicator (INDENT or PASTE, right-aligned in an 8-column
  *     field; ^Q-P toggles). Margin information lives in the ruler's
  *     L/R marks instead.
@@ -329,18 +275,20 @@ static void status_linecol (int force)
 	static int last_paste = -1;
 
 	if (!force && txt_x == last_x && txt_y == last_y
-		&& COLS == last_cols && paste_mode == last_paste)
+		&& TS_COLS == last_cols && paste_mode == last_paste)
 	{
 		return;
 	}
 	last_x = txt_x;
 	last_y = txt_y;
-	last_cols = COLS;
+	last_cols = TS_COLS;
 	last_paste = paste_mode;
 	sprintf (label_pos, "L %-5d C %-5d%s", txt_x, txt_y,
 		paste_mode ? "   PASTE" : "  INDENT");
-	mvwprintw (statuswin, 0, COLS - 50, "%s", label_pos);
-	wnoutrefresh (statuswin);
+	ts_attr_set (TS_WIN_STATUS, TS_ATTR_NORMAL);
+	ts_set_cursor (TS_WIN_STATUS, 0, TS_COLS - 50);
+	ts_addstr (TS_WIN_STATUS, label_pos);
+	ts_update (TS_WIN_STATUS);
 }
 
 /* #######################################################################
@@ -356,18 +304,19 @@ static void status_linecol (int force)
  *     char *st1: printf-style format (the message).
  *     char *st2, char *st3: printf arguments or NULL.
  * notes:
- *     The line is erased by painting COLS blanks (older curses have
+ *     The line is erased by painting TS_COLS blanks (older curses have
  *     no reliable wclrtoeol on a cleared window), restoring STATATTR.
  * ####################################################################### */
 void status (int col, char *st1, char *st2, char *st3)
 {
 	int colcnt;
 
-	werase (statuswin);
-	/* Restore video attributes: */
-	for (colcnt = COLS; (colcnt) ; colcnt--)
+	ts_erase (TS_WIN_STATUS);
+	/* Paint blanks: older curses have no reliable clrtoeol on a
+	 * cleared window. */
+	for (colcnt = TS_COLS; (colcnt) ; colcnt--)
 	{
-		waddch (statuswin, ' ');
+		ts_addch (TS_WIN_STATUS, ' ');
 	}
 	stat_print (col, st1, st2, st3);
 }
@@ -418,15 +367,15 @@ void status_line (void)
 	/* Show toggle status */
 	if (MRflag)
 	{
-		stat_print (COLS - 20, "MR", NULL, NULL);			/* Margin Release */
+		stat_print (TS_COLS - 20, "MR", NULL, NULL);			/* Margin Release */
 	}
 	if (insflag)
 	{
-		stat_print (COLS - 25, "INS", NULL, NULL);		/* INSert status */
+		stat_print (TS_COLS - 25, "INS", NULL, NULL);		/* INSert status */
 	}
 	else
 	{
-		stat_print (COLS - 25, "OVR", NULL, NULL);		/* OVeRwrite status */
+		stat_print (TS_COLS - 25, "OVR", NULL, NULL);		/* OVeRwrite status */
 	}
 
 	/* Macro indicator: REC / PLY / blanks */
@@ -438,7 +387,7 @@ void status_line (void)
 	}
 	else
 	{
-		stat_print (COLS - 11, "^J for help", NULL, NULL);
+		stat_print (TS_COLS - 11, "^J for help", NULL, NULL);
 	}
 }
 /* #######################################################################
@@ -468,16 +417,13 @@ void prompt (int col, char *st1, ...)
 	vsprintf (pbuf, st1, args);
 	va_end (args);
 
-	wattrset (promptwin, A_NORMAL);
-	/* Copy editwin background under the prompt; affects the next overwrite only. */
-	overwrite (editwin, promptwin);
-	wattrset (promptwin, PROMPTATTR);
-	mvwprintw (promptwin, 0, col, "%s", pbuf);
-	wclrtoeol (promptwin);
-	wrefresh (promptwin);
-	/* touchwin() instead of touchline() is needed for DEC */
-	touchwin (editwin);			/* Tell curses to redraw */
-								/* ..on next 'refresh' call */
+	ts_copy_bg ();			/* Editwin background under the prompt */
+	ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
+	ts_set_cursor (TS_WIN_PROMPT, 0, col);
+	ts_addstr (TS_WIN_PROMPT, pbuf);
+	ts_clrtoeol (TS_WIN_PROMPT);
+	ts_refresh (TS_WIN_PROMPT);
+	ts_touch (TS_WIN_EDIT);		/* Tell curses to redraw on next flush */
 }
 /* #######################################################################
  * void warning (char *strptr)
@@ -494,7 +440,7 @@ void prompt (int col, char *st1, ...)
  * ####################################################################### */
 void warning (char *strptr)
 {
-	prompt (COLS - strlen (strptr) - 3, "  %s", strptr, NULL, NULL);
+	prompt (TS_COLS - strlen (strptr) - 3, "  %s", strptr, NULL, NULL);
 }
 /* #######################################################################
  * int prompt_st (char *st1, char *st2, char *inputst, int inlen)
@@ -520,16 +466,18 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 	int		scresult;
 	int		abortflag;
 	int		keyin;
-	int		cury, curx;
+	int		pcol;			/* The echo's cursor column (portable) */
 	char	editing;
 
-	wattron (statuswin, A_BOLD);
+	ts_attr_set (TS_WIN_STATUS, TS_ATTR_BOLD);
 	status (0, "BS or DEL erase, ^P enters control codes", NULL, NULL);
-	stat_print (COLS - 12, "^U to abort", NULL, NULL);
-	wattrset (statuswin, A_NORMAL);	/* The status line is plain */
+	stat_print (TS_COLS - 12, "^U to abort", NULL, NULL);
+	ts_attr_set (TS_WIN_STATUS, TS_ATTR_NORMAL);
 
 	prompt (0, st1, st2, NULL, NULL);			/* Prompt user */
-	wattrset (promptwin, 0);			/* Don't hilite user text */
+	pcol = 0;					/* The echo starts at the column
+						 * after the prompt - prompt() left
+						 * the cursor there */
 	editing   = 1;
 	scresult  = 0;
 	abortflag = 0;
@@ -539,21 +487,23 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 		keyin = wait_key ();
 		switch (keyin)
 		{
-		case KEY_ENTER:
+		case TS_KEY_ENTER:
 		case '\r':
 			editing = 0;
 			break;
 
-		case KEY_DC:
-		case KEY_BACKSPACE:
+		case TS_KEY_DC:
+		case TS_KEY_BACKSPACE:
 		case BS:
 		case DEL:
 			if (scresult)
 			{
 				scresult--;
-				getyx (promptwin, cury, curx);
-				curx--;
-				mvwdelch (promptwin, cury, curx);
+				pcol--;			/* The echo is append-only:
+						 * the deleted char sat at the
+						 * cursor */
+				ts_set_cursor (TS_WIN_PROMPT, 0, pcol);
+				ts_clrtoeol (TS_WIN_PROMPT);
 			}
 			break;
 
@@ -567,7 +517,7 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 		case CNTRL_P:			/* Allows ESC, ^M, ^U, ^P */
 			if (scresult >= inlen)
 			{
-				beep ();		/* Buffer overflow error */
+				ts_beep ();		/* Buffer overflow error */
 				sleep (1);  	/* For slow terminals */
 				break;
 			}
@@ -576,38 +526,36 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 		default:
 			if (keyin > 255)	/* Unhandled extended key (F-Keys etc.) */
 			{
-				beep ();
+				ts_beep ();
 				break;
 			}
 			if (scresult >= inlen)
 			{
-				beep ();
+				ts_beep ();
 				sleep (1);
 				break;
 			}
 			if (keyin == 0)	/* Not compatible with */
 			{
-				beep ();			/* standard C functions */
+				ts_beep ();			/* standard C functions */
 				break;
 			}
 			if (iscntrl (keyin))
 			{
-				wattron (promptwin, A_UNDERLINE);
-				waddch (promptwin, (chtype) keyin | '@');
-				wattroff (promptwin, A_UNDERLINE);
+				ts_put_cell (TS_WIN_PROMPT, keyin | '@', CONTROL_VIDEO);
 			}
 			else
 			{
-				waddch (promptwin, (chtype) keyin);
+				ts_addch (TS_WIN_PROMPT, keyin);
 			}
+			pcol++;
 			*(inputst + scresult++) = keyin;
 			break;
 		}
 		/* Needed for earlier curses releases: */
-		wrefresh (promptwin);
+		ts_refresh (TS_WIN_PROMPT);
 	}
 	*(inputst + scresult) = '\0';	/* Terminator */
-	wattrset (promptwin, A_BOLD);	/* Restore hilite */
 	status_line ();					/* Restore status line */
 	if (abortflag)
 	{
@@ -645,7 +593,7 @@ int prompt_key (char *strptr)
 	keyin = wait_key ();
 	if (keyin > 255)	/* Unhandled extended key (F-Keys etc.) */
 	{
-		beep ();
+		ts_beep ();
 		return (0);
 	}
 	return (keyin);
@@ -679,18 +627,17 @@ static char * dsp_line (char *line, int row)
 	int		ii;			/* Tab column counter */
 	int		tmp;
 	int		j;
-	chtype	attributes = 0;
+	unsigned	attributes = 0;	/* TS_ATTR_* bits */
 	char	hardflag;	/* Hard CR flag */
 
 	i = column (line);	/* Present column no */
-	wmove (editwin, row - 1, i > scr_ybeg ? i - scr_ybeg : 0);
-	wclrtoeol (editwin);
+	ts_set_cursor (TS_WIN_EDIT, row - 1, i > scr_ybeg ? i - scr_ybeg : 0);
+	ts_clrtoeol (TS_WIN_EDIT);
 
 	/* Start highlight at start of each line */
 	if ((line >= blk_beg) && (line <= blk_end))
 	{
-		attributes = BLOCKATTR;
-		/*wattron(editwin, A_BOLD);*/
+		attributes = BLOCK_VIDEO;
 	}
 
 	ii = 0;
@@ -729,8 +676,7 @@ static char * dsp_line (char *line, int row)
 		}
 		if (line == blk_beg)
 		{
-			/*wattron(editwin, A_BOLD);*/
-			attributes = BLOCKATTR;
+			attributes = BLOCK_VIDEO;
 		}
 		if (line >= txt_end)
 		{
@@ -745,13 +691,12 @@ static char * dsp_line (char *line, int row)
 			{
 				if (isprint (tmp))
 				{
-					waddch (editwin, (chtype) tmp | attributes);
+					ts_put_cell (TS_WIN_EDIT, tmp, attributes);
 				}
 				else if (cntlflag)	/* User toggle */
 				/* Display control chars, DEL as underlined CAPS */
 				{
-					/*wattron(editwin, A_UNDERLINE);*/
-					waddch (editwin, (chtype) tmp | '@' | CNTLATTR);
+					ts_put_cell (TS_WIN_EDIT, tmp | '@', CONTROL_VIDEO);
 					/*wattroff(editwin, A_UNDERLINE);*/
 				}
 				if (j >= scr_yend)
@@ -811,10 +756,9 @@ static char * dsp_line (char *line, int row)
 	if ((hardflag) && (disp_mode > dtoeol) && (cntlflag))
 	{
 		/* If displaying ^chars */
-		/*wattron(editwin, FLAGATTR);*/
 		/* Hard CR indicator */
-		mvwaddch (editwin, row - 1, COLS - 1, (chtype) '<' | FLAGATTR);
-		/*wattroff(editwin, FLAGATTR);*/
+		ts_set_cursor (TS_WIN_EDIT, row - 1, TS_COLS - 1);
+		ts_put_cell (TS_WIN_EDIT, '<', FLAG_VIDEO);
 	}
 	return (line);
 }
@@ -856,7 +800,7 @@ static void disp_page (int x_top, int x_bot)
 	{
 		line = dsp_line (line, i);
 	}
-	wnoutrefresh (editwin);
+	ts_update (TS_WIN_EDIT);
 }
 /* #######################################################################
  * static void ruler_paint (void)
@@ -886,7 +830,7 @@ static void disp_page (int x_top, int x_bot)
  *     Nothing.
  * parameters:
  *     None; reads scr_ybeg, tabdef, txt_y, lt_marg, rt_marg (and
- *     COLS).
+ *     TS_COLS).
  * notes:
  *     Repaints only when one of its inputs changed since the last
  *     paint - the ruler is skipped entirely on pure vertical moves
@@ -903,7 +847,7 @@ static void ruler_paint (void)
 	int c;
 
 	if (txt_y == last_y && scr_ybeg == last_beg &&
-		tabdef == last_tab && COLS == last_cols &&
+		tabdef == last_tab && TS_COLS == last_cols &&
 		rt_marg == last_marg)
 	{
 		return;
@@ -911,15 +855,15 @@ static void ruler_paint (void)
 	last_y = txt_y;
 	last_beg = scr_ybeg;
 	last_tab = tabdef;
-	last_cols = COLS;
+	last_cols = TS_COLS;
 	last_marg = rt_marg;
 
-	wattrset (rulerwin, A_REVERSE);	/* The ruler draws in reverse video */
-	wmove (rulerwin, 0, 0);
-	wclrtoeol (rulerwin);
+	ts_attr_set (TS_WIN_RULER, TS_ATTR_REV);	/* The ruler draws in reverse video */
+	ts_set_cursor (TS_WIN_RULER, 0, 0);
+	ts_clrtoeol (TS_WIN_RULER);
 	/* The ruler ends at the R mark: with a right margin set, nothing
 	 * is drawn beyond it (WordStar style). */
-	for (c = 0; c < COLS && (rt_marg == 0 || scr_ybeg + c <= rt_marg); c++)
+	for (c = 0; c < TS_COLS && (rt_marg == 0 || scr_ybeg + c <= rt_marg); c++)
 	{
 		int	tc;				/* The text column shown here */
 		char ch;
@@ -945,20 +889,20 @@ static void ruler_paint (void)
 		{
 			ch = '-';		/* Ruler fill */
 		}
-		waddch (rulerwin, (chtype) ch);
+		ts_addch (TS_WIN_RULER, ch);
 	}
 	/* The V is the one character exempt from the extent: when the
 	 * cursor is past the R mark (an overflowed word, margin
 	 * release, loaded long lines), it is drawn alone on the blank
 	 * stretch - the user keeps a guide. */
 	if (rt_marg > 0 && txt_y > rt_marg &&
-		txt_y >= scr_ybeg && txt_y - scr_ybeg < COLS)
+		txt_y >= scr_ybeg && txt_y - scr_ybeg < TS_COLS)
 	{
-		wmove (rulerwin, 0, txt_y - scr_ybeg);
-		waddch (rulerwin, (chtype) 'V');
+		ts_set_cursor (TS_WIN_RULER, 0, txt_y - scr_ybeg);
+		ts_addch (TS_WIN_RULER, 'V');
 	}
-	wattrset (rulerwin, A_NORMAL);
-	wnoutrefresh (rulerwin);
+	ts_attr_set (TS_WIN_RULER, TS_ATTR_NORMAL);
+	ts_update (TS_WIN_RULER);
 }
 /* #######################################################################
  * void display (void)
@@ -990,7 +934,7 @@ static void ruler_paint (void)
 void display (void)
 {
 	scr_xend = scr_xbeg + editlines - 1;
-	scr_yend = scr_ybeg + COLS  - 1;
+	scr_yend = scr_ybeg + TS_COLS  - 1;
 
 	/* New screen limits */
 	if ((disp_mode == dpages) &&	/* Force 1/2 screen scroll (for search) */
@@ -1021,17 +965,17 @@ void display (void)
 
 	if (txt_y < scr_ybeg)			/* Cursor to left of screen? */
 	{
-		scr_ybeg = txt_y - (txt_y-1) % (COLS/2);
+		scr_ybeg = txt_y - (txt_y-1) % (TS_COLS/2);
 		disp_mode = dpage;
 	}
 	else if (txt_y > scr_yend)		/* Cursor to right of screen? */
 	{
-		scr_ybeg = txt_y - COLS/2 - (txt_y-1) % (COLS/2);
+		scr_ybeg = txt_y - TS_COLS/2 - (txt_y-1) % (TS_COLS/2);
 		disp_mode = dpage;
 	}
-	scr_yend = scr_ybeg + COLS - 1;
+	scr_yend = scr_ybeg + TS_COLS - 1;
 
-	idlok (editwin, TRUE);	/* Default: allow hardware scrolling */
+	ts_scroll_ok (TS_WIN_EDIT, TRUE);	/* Default: allow hardware scrolling */
 
 	switch (disp_mode)
 	{
@@ -1065,11 +1009,11 @@ void display (void)
 		break;
 
 	case dtoeos:			/* Delete line or redisplay from line down */
-		wmove (editwin, txt_x - scr_xbeg, 0);
+		ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, 0);
 #ifdef DOS
-		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift -
-				 * at the cursor's own row (the deleted
-				 * line's row); the shift IS the update */
+		ts_delete_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift -
+					 * at the cursor's own row (the deleted
+					 * line's row); the shift IS the update */
 #else
 		/* The ncurses hardware delete desyncs the display at the
 		 * marker boundary: repaint the rows below instead. */
@@ -1078,9 +1022,9 @@ void display (void)
 		break;
 
 	case dinsln:  			/* Insert new line or redisplay from ln. above */
-		wmove (editwin, txt_x - scr_xbeg, 0);
+		ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, 0);
 #ifdef DOS
-		winsertln (editwin);	/* PDCurses: a reliable VGA shift -
+		ts_insert_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift -
 				 * the rows below the new line move
 				 * physically (the ncurses desync does
 				 * not exist on this backend) */
@@ -1109,29 +1053,29 @@ void display (void)
 		 * new line no longer shift physically: repaint the tail.
 		 * Appending at the buffer end leaves this loop empty. */
 		disp_page (txt_x + 1, scr_xend);
-		wnoutrefresh (editwin);
+		ts_update (TS_WIN_EDIT);
 #endif
 		break;
 
 	case dpage:					/* Display new page */
 	case dpages:				/* Same, but flags 1/2 screen scroll */
-		idlok (editwin, FALSE);	/* Curses bug: hardware codes bad here */
+		ts_scroll_ok (TS_WIN_EDIT, FALSE);	/* Curses bug: hardware codes bad here */
 		disp_page (scr_xbeg, scr_xend);
 		break;
 
 	case dscrlup:				/* Scroll up */
-		wmove (editwin, 0, 0);
+		ts_set_cursor (TS_WIN_EDIT, 0, 0);
 #ifdef DOS
-		wdeleteln (editwin);	/* PDCurses: a reliable VGA shift */
+		ts_delete_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift */
 #else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
 #endif
 		break;
 
 	case dscrldn:				/* Scroll down */
-		wmove (editwin, 0, 0);
+		ts_set_cursor (TS_WIN_EDIT, 0, 0);
 #ifdef DOS
-		winsertln (editwin);	/* PDCurses: a reliable VGA shift */
+		ts_insert_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift */
 #else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
 #endif
@@ -1140,7 +1084,7 @@ void display (void)
 	case dnothing:
 		break;
 	}
-	idlok (editwin, FALSE);		/* Disable hardware scrolling for help, etc.*/
+	ts_scroll_ok (TS_WIN_EDIT, FALSE);	/* Disable hardware scrolling for help, etc.*/
 
 	/* Hide the terminal cursor while the status, ruler and text
 	 * cells are updated: the hardware cursor travels to every
@@ -1149,7 +1093,7 @@ void display (void)
 	 * window's refresh. On terminals without cursor hiding
 	 * (civis) curs_set() fails and is ignored - there the
 	 * hardware limitation remains. */
-	curs_set (0);
+	ts_cursor_visible (0);
 
 	/* update cursor position in status line */
 	status_linecol (0);
@@ -1161,14 +1105,14 @@ void display (void)
 	ruler_paint ();
 
 	/* Restore cursor */
-	wmove (editwin, txt_x - scr_xbeg, txt_y - scr_ybeg);
+	ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, txt_y - scr_ybeg);
 	/* One physical update for all windows; the edit window is
 	 * refreshed last, so the terminal cursor ends in the text -
 	 * the status and ruler refreshes never move it (no flicker). */
-	wnoutrefresh (editwin);
-	doupdate ();
+	ts_update (TS_WIN_EDIT);
+	ts_flush ();
 
-	curs_set (1);
+	ts_cursor_visible (1);
 }
 
 /* #######################################################################
@@ -1189,7 +1133,7 @@ void display (void)
  *     into a local buffer sized from TXTNAME_SIZE - keep formats
  *     bounded. Leaves the window attributes at A_NORMAL.
  * ####################################################################### */
-void xw_printw (WINDOW *xwindow, char *string1, ...)
+void xw_printw (int w, char *string1, ...)
 {
 	va_list	args;
 	int		On = 0;
@@ -1203,24 +1147,17 @@ void xw_printw (WINDOW *xwindow, char *string1, ...)
 	{
 		if (*xstring == '`')
 		{
-			if (On)
-			{
-				wattrset (xwindow, A_NORMAL);
-				On = 0;
-			}
-			else
-			/* Note: A_BOLD needed for b/w systems: */
-			{
-				wattrset (xwindow, FLAGATTR | A_BOLD);
-				On = 1;
-			}
+			On = !On;
+		}
+		else if (On)
+		/* Note: bold needed for b/w systems: */
+		{
+			ts_put_cell (w, *xstring, FLAG_VIDEO | TS_ATTR_BOLD);
 		}
 		else
 		{
-			waddch (xwindow, *xstring);
+			ts_addch (w, *xstring);
 		}
 	}
-
-	wattrset (xwindow, A_NORMAL);
 }
 
