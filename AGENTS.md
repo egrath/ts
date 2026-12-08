@@ -210,6 +210,68 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-08 — Macros: ^Q M records, ^V replays once, ^Q E replays
+  N times or "*" (until end-of-text/first error) - the maintainer's
+  spec, moved to the quick menu (the ^K-menu slots dropped). The
+  architecture: ONE input funnel, ts_getkey(), wraps every key read
+  (key_scan's two reads + wait_key); during a replay it serves the
+  macro feed (one entry per read - menus/prompts consume their
+  second keys exactly as recorded) before touching the terminal.
+  Capture = the funnel's live reads; the ESC-peek's consumed
+  "[ 3 ~" bytes are recorded explicitly (macro_rec) so DEL-key
+  macros on kdch1-less terminfos replay faithfully. Suppression is
+  the user's requirement made literal: macro_drain() discards ALL
+  type-ahead at every fed read - ESC/^U abort the replay (the key
+  swallowed, the macro kept); a natural end drains too, so nothing
+  typed mid-replay leaks into the text. The drain peeks with a raw
+  nodelay wgetch - the feed is our layer, invisible to it. The
+  pass-end bookkeeping lives in ts_getkey: an exhausted feed starts
+  the next pass (numbered, or "*" while gap_end < txt_end and no
+  error) or ends the replay. "*" stops at the END OF A PASS that
+  hit the EOF (gap_end >= txt_end) or an "error:"/"warning:"
+  message - prompt_key's prefix test sets macro_errflag (the
+  wording round pays off; Y/N prompts have no prefix and never
+  trip it). Buffer full (1024, MACRO_MAX) auto-stops with
+  "warning: macro buffer full " (prompt_key swallows the
+  dismissing key). Nesting refused: ^V/^Q E during a recording are
+  no-ops, and a macro can never contain one (the toggle's own keys
+  are popped from the tail on stop; the pop accepts 'M'/'m' since
+  the menu masks alphabetics - so a bare RETURN in the ^Q menu
+  toggles the recorder too, the masking scheme's price, accepted).
+  Status: the REC/PLY indicator at COLS-16, change-tracked
+  (status_macro) like status_linecol; the whole line shifted one
+  left per the user's layout (L/C+mode COLS-50, INS/OVR -25, MR
+  -20, help -11; mar_rel and the two INS/OVR toggle sites moved
+  too). ^K I gains "Macro steps: N" below Memory usage (9 fields;
+  HELP_PROMPT_ROW keeps the prompt on the shared row). The macro
+  state is static to display.c (the ULTRIX-shim precedent);
+  key_scan sees replaying via macro_replaying() and the replayed
+  ESC via macro_esc_peek() - key_scan's own terminal peek would
+  swallow the abort keys ahead of the drain, so during a replay
+  the lookahead reads the FEED (a recorded "[ 3 ~" replays as the
+  deletion, any other fed ESC opens the menu). TWO grid lessons:
+  (1) the PLY indicator lagged a keystroke after a natural end
+  (the pass-end left replaying=FALSE with no repaint before the
+  next blocking read) - status_macro(0) now runs in the funnel at
+  the end/abort; (2) THE HARNESS: expect's `sleep` does not read
+  the pty, the editor then stalls on OUTPUT backpressure mid-flow,
+  and the late-arriving control keys get eaten by the drain while
+  the replay is still logically on - pump the pty during waits
+  (`expect -timeout N -re ".+" {}`) instead of sleeping. Also
+  learned: a trailing-newline file's marker row is REACHABLE (the
+  ^X-walk stops there naturally) - the genuinely unending "*"
+  scenario needs a clamp-only macro (^E ^E). Verified: the
+  13-scenario grid (record/^V once byte-exact, ^Q E 3, "*" at EOF,
+  "*" error-stop = one pass + the dismiss-key symmetry, type-ahead
+  discarded + ESC abort, REC/PLY/MR/INS layout columns, PLY lit at
+  COLS-16 mid-replay, buffer-full auto-stop with the exact
+  1024+swallow arithmetic (1099+1024=2123 bytes), the info screen
+  line, PLY cleared after abort/natural end), smoke 7/7, the four
+  gates, the ASan/UBSan pass over a mixed record/replay/abort
+  session (0 findings). NOT merged - the user's hardware pass
+  pending; the help screens are the user's concurrent round (the
+  ^Q screen needs M/E entries there).
+
 - 2026-12-01 — The reform carries the paragraph's indent (the
   maintainer's design question: ^B on a long indented line -
   indented or not? The WordStar answer: the reflow's

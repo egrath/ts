@@ -5,7 +5,8 @@ A short reference to every TextStar command. See docs and the source
 for details; this file lists what to press and what happens.
 
 The screen: the top bar is the status line (file name, the L/C cursor
-position, the INDENT/PASTE mode, INS/OVR and MR indicators) with a TAB
+position, the INDENT/PASTE mode, the INS/OVR, MR and REC/PLY
+indicators) with a TAB
 RULER below it, drawn in REVERSE VIDEO - WordStar 4
 style: dashes, a '|' at the first column AFTER every tab stop (so
 with tab 8 it starts with 8 dashes, then 7 between bars), an 'L' at
@@ -72,6 +73,8 @@ Quick menu (^Q)
 ^Q V           Insert mode on/off (the status line shows INS/OVR)
 ^Q P           Paste mode on/off (the status line shows INDENT/PASTE):
                the auto-indent is off, for pasting preformatted text
+^Q M           Macro record on/off (the status line shows REC)
+^Q E           Replay a macro N times, or "*" - see Macros
 
 Deletion and undo
 -----------------
@@ -232,7 +235,7 @@ Settings and screen
 ^O T    Set the hard TAB width (2..32). Example: ^O T  8 RETURN
 ^O L    Repaint the screen
 ^K I    Info screen: version, file, cursor, memory usage, terminal,
-        right margin, tab width
+        right margin, tab width, macro steps
 
 Memory model: the working buffer is fixed for the session - a new
 file holds about 99,970 bytes, a loaded file its size plus 100,000.
@@ -250,6 +253,37 @@ untouched save writes a 0-byte file. Text typed without
 a trailing RETURN saves without a final newline - the [EOF]
 marker then trails the last line inline; press RETURN to terminate
 the last line.
+
+Macros
+------
+TextStar records keystrokes and replays them.
+
+^Q M            Record on/off. The keys you type while recording are
+                captured (the status line shows REC); pressing ^Q M
+                again stops and keeps them (REC goes out). The
+                recording ends by itself after 1024 keys with
+                "warning: macro buffer full"
+^V              Replay the macro once
+^Q E            Replay with a repeat count: a number plays the macro
+                that many times, "*" repeats until the end of the
+                text or the first replayed error. Example:
+                ^Q E  4 RETURN  plays the macro four times
+
+While a macro replays (the status line shows PLY), the keyboard is
+yours only for stopping it: every key typed during the replay is
+discarded so it cannot interfere - ESC or ^U stops the replay (the
+macro is kept and can be replayed). The replay feeds the recorded
+keys through the editor exactly as if typed, menus and prompts
+included: a recorded ^K S replay answers its own prompts.
+
+Notes: recording and replaying never nest - ^V does nothing during
+a recording, and a replay started while recording is refused. The
+record toggle's own keys are not part of the macro. A replay stops
+at the end of a pass that showed an "error:" or "warning:" message
+(the prefix scheme of the Y/N prompts, which never trip it); "*"
+also stops when the cursor reaches the end of the text - a file
+ending with a RETURN keeps a newline byte past the last line's
+end, so a cursor-walking macro needs ESC to stop there.
 
 Help
 ----

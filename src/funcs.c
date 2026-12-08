@@ -278,6 +278,7 @@ void info_func (void)
 	wp2 ("Control characters: `%s`\n", cntlflag ? "On" : "Off");
 	wp3 ("      Memory usage: `%u` bytes `%u` free\n",
 	     gap_beg - txt_beg + txt_end - gap_end, gap_end - gap_beg - 1);
+	wp2 ("      Macro steps: `%d`\n", macro_steps ());
 	wp2 ("     Terminal type: `%s`\n", longname ());
 	wattrset (editwin, PROMPTATTR);
 	wmove (editwin, HELP_PROMPT_ROW, 0);
@@ -1512,11 +1513,11 @@ void mar_rel (void)
 	MRflag = !MRflag;
 	if (MRflag)
 	{
-		stat_print (COLS - 19, "MR", NULL, NULL);
+		stat_print (COLS - 20, "MR", NULL, NULL);
 	}
 	else
 	{
-		stat_print (COLS - 19, "  ", NULL, NULL);
+		stat_print (COLS - 20, "  ", NULL, NULL);
 	}
 }
 /* #######################################################################

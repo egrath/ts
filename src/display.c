@@ -196,7 +196,9 @@ int curs_set (int mode)
  * notes:
  *     The two-key menus (^Q/^K/^O) take their second key here so the
  *     help-window repaint does not steal focus. On ULTRIX the
- *     ungetch() pushback stack is served first.
+ *     ungetch() pushback stack is served first. The read itself goes
+ *     through the ts_getkey() funnel - during a replay the macro
+ *     feed is served before the terminal is touched.
  * ####################################################################### */
 int wait_key (void)
 {
@@ -206,8 +208,367 @@ int wait_key (void)
 		return (ustack[--ucount]);
 	}
 #endif
-	return (wgetch (promptwin));
+	return (ts_getkey (promptwin));
 }
+/* ===================== MACRO RECORD / REPLAY =================== */
+
+#define MACRO_MAX 1024			/* The replay buffer's hard limit */
+
+static int macro_buf[MACRO_MAX];	/* The recorded keystrokes */
+static int macro_len = 0;		/* Recorded key count */
+static int macro_idx = 0;		/* Replay read index */
+static int macro_reps = 0;		/* Passes still to run */
+static int macro_until = FALSE;		/* '*': replay until EOF/error */
+static int recording = FALSE;		/* Capturing live keystrokes */
+static int replaying = FALSE;		/* Serving keys from macro_buf */
+static int macro_errflag = FALSE;	/* A replayed command showed an
+					 * "error:"/"warning:" message */
+
+static void status_macro (int force);	/* Forward: the pass-end clears
+					 * the PLY indicator immediately */
+
+/* #######################################################################
+ * static void macro_drain (void)
+ * purpose:
+ *     Discard all type-ahead waiting in the terminal buffer. Used
+ *     while a macro replays: every key the user types during the
+ *     replay is suppressed so it cannot interfere with the
+ *     execution - except ESC and ^U, which ABORT the replay (the
+ *     aborting key itself is swallowed; the macro is kept).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Peeks the terminal with a raw nodelay wgetch - the macro feed
+ *     lives above curses and cannot be reached. With the replay
+ *     already ended, the ESC/^U case is inert and the drain is a
+ *     plain discard (the natural-end caller relies on that).
+ * ####################################################################### */
+static void macro_drain (void)
+{
+	int	k;
+
+	do
+	{
+		nodelay (editwin, TRUE);
+		k = wgetch (editwin);
+		nodelay (editwin, FALSE);
+		if (k != ERR && replaying && (k == ESC || k == CNTRL_U))
+		{
+			replaying = FALSE;	/* The user aborts the replay */
+		}
+	}
+	while (k != ERR);
+}
+/* #######################################################################
+ * int macro_replaying (void)
+ * purpose:
+ *     Whether a macro replay is running - key_scan's ESC case asks
+ *     before choosing between the feed peek and the terminal peek.
+ * returns:
+ *     1 while a replay runs, 0 otherwise.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+int macro_replaying (void)
+{
+	return (replaying);
+}
+/* #######################################################################
+ * int macro_esc_peek (void)
+ * purpose:
+ *     The replay-side twin of key_scan's ESC-sequence peek: when the
+ *     fed ESC is followed by a recorded [ 3 ~ (the DEL key on a
+ *     terminfo without the delete-char capability), consume the tail
+ *     from the feed and perform the deletion.
+ * returns:
+ *     1 when the DEL sequence was consumed and deleted; 0 when the
+ *     fed ESC is a plain menu key (the caller opens the ESC menu).
+ * parameters:
+ *     None.
+ * notes:
+ *     key_scan's own peek reads the TERMINAL, which would swallow
+ *     the user's abort keys ahead of the drain - during a replay
+ *     the lookahead must read the feed instead. Replays record the
+ *     peeked tail explicitly (macro_rec), so the bytes are here.
+ * ####################################################################### */
+int macro_esc_peek (void)
+{
+	if (!replaying)
+	{
+		return (0);
+	}
+	if (macro_idx + 2 < macro_len
+		&& macro_buf[macro_idx] == '['
+		&& macro_buf[macro_idx + 1] == '3'
+		&& macro_buf[macro_idx + 2] == '~')
+	{
+		macro_idx += 3;
+		del_left ();
+		return (1);
+	}
+	return (0);
+}
+/* #######################################################################
+ * int ts_getkey (WINDOW *w)
+ * purpose:
+ *     The editor's one input funnel: serve the next macro-feed key
+ *     while a replay runs, otherwise read the terminal. Every key
+ *     read (key_scan's two sites, wait_key) goes through here, so a
+ *     replay feeds all readers - menus and prompts consume their
+ *     second keys from the feed exactly as they were recorded.
+ * returns:
+ *     The key code as curses reports it (ASCII or extended KEY_*).
+ * parameters:
+ *     WINDOW *w: the window to read from (editwin in key_scan,
+ *     promptwin in wait_key) - live reads keep the caller's refresh
+ *     semantics.
+ * notes:
+ *     The pass-end bookkeeping lives here too: an exhausted feed
+ *     either starts the next pass (a numbered count, or '*' mode
+ *     while text remains after the cursor and no error fired) or
+ *     ends the replay. A replay that ends naturally drains the
+ *     type-ahead first, so nothing typed during the replay leaks
+ *     into normal editing. Live reads capture into the macro buffer
+ *     when a recording runs (macro_rec).
+ * ####################################################################### */
+int ts_getkey (WINDOW *w)
+{
+	int	key;
+
+	if (replaying)
+	{
+		macro_drain ();		/* Suppress type-ahead; ESC/^U abort */
+		if (macro_idx >= macro_len)		/* The pass is done */
+		{
+			macro_idx = 0;
+			if (macro_until)
+			{
+				if (macro_errflag || gap_end >= txt_end)
+				{
+					replaying = FALSE;
+				}
+			}
+			else if (--macro_reps <= 0)
+			{
+				replaying = FALSE;
+			}
+			if (!replaying)
+			{
+				macro_drain ();	/* Drop the replay's type-ahead */
+			}
+		}
+		if (replaying)
+		{
+			return (macro_buf[macro_idx++]);
+		}
+		/* The replay just ended (naturally or by the drain's
+		 * abort): clear the PLY indicator NOW - the next read
+		 * blocks until a key, and the lag would show one
+		 * keystroke late. */
+		status_macro (0);
+	}
+	key = wgetch (w);
+	if (recording)
+	{
+		macro_rec (key);
+	}
+	return (key);
+}
+/* #######################################################################
+ * void macro_rec (int key)
+ * purpose:
+ *     Append one keystroke to the macro buffer while a recording
+ *     runs. Called from the funnel for every live read and from
+ *     key_scan's ESC-sequence peek for the bytes it consumes (a DEL
+ *     key on a kdch1-less terminfo never passes through the funnel).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int key: the key code to record.
+ * notes:
+ *     At MACRO_MAX keys the recording stops by itself: the
+ *     indicator clears and "warning: macro buffer full " shows on
+ *     the prompt line (prompt_key swallows the dismissing
+ *     keystroke). A later ^Q M starts a fresh recording.
+ * ####################################################################### */
+void macro_rec (int key)
+{
+	if (!recording || macro_len >= MACRO_MAX)
+	{
+		return;
+	}
+	macro_buf[macro_len++] = key;
+	if (macro_len >= MACRO_MAX)
+	{
+		recording = FALSE;
+		beep ();
+		prompt_key ("warning: macro buffer full ");
+	}
+}
+/* #######################################################################
+ * void macro_start (int reps, int until)
+ * purpose:
+ *     Start replaying the macro buffer: reps passes, or (until
+ *     nonzero) the '*' mode - repeat until the cursor reaches the
+ *     end of the text or a replayed command reports an error.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int reps: number of passes (ignored in '*' mode).
+ *     int until: nonzero = the '*' mode.
+ * notes:
+ *     The replay feeds one key per read through ts_getkey(); the
+ *     user's ESC or ^U aborts (macro_drain). Replays never nest: a
+ *     ^V or ^Q E during a recording is refused, and an empty macro
+ *     beeps without starting.
+ * ####################################################################### */
+void macro_start (int reps, int until)
+{
+	if (macro_len == 0)
+	{
+		beep ();
+		return;
+	}
+	if (recording || replaying)		/* No nesting */
+	{
+		return;
+	}
+	macro_reps = reps;
+	macro_until = until;
+	macro_idx = 0;
+	macro_errflag = FALSE;
+	replaying = TRUE;
+}
+/* #######################################################################
+ * void macro_record (void)
+ * purpose:
+ *     The ^Q M record toggle: start capturing live keystrokes into
+ *     the macro buffer, or stop and keep the macro for replay.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Stopping pops the toggle's own two keys (the ^Q and the M)
+ *     from the buffer tail, so a macro never re-toggles itself.
+ *     Lowercase masks to the same menu code, so both spellings are
+ *     accepted in the pop test. A full buffer auto-stopped the
+ *     recording already (macro_rec); the next toggle starts fresh.
+ * ####################################################################### */
+void macro_record (void)
+{
+	if (!recording)
+	{
+		macro_len = 0;
+		recording = TRUE;
+		return;
+	}
+	recording = FALSE;
+	if (macro_len >= 2 && macro_buf[macro_len - 2] == CNTRL_Q
+		&& (macro_buf[macro_len - 1] == 'M'
+			|| macro_buf[macro_len - 1] == 'm'))
+	{
+		macro_len -= 2;		/* Drop the toggle's own keys */
+	}
+}
+/* #######################################################################
+ * void macro_replay (void)
+ * purpose:
+ *     The ^Q E replay command: prompt for the number of passes and
+ *     start the replay. An answer of '*' repeats the macro until
+ *     the end of the text or the first replayed error.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     An empty answer (bare RETURN) cancels; any other non-numeric
+ *     answer beeps "error: numeral expected", like ^Q I. The count
+ *     read is passes of the whole macro, not keystrokes.
+ * ####################################################################### */
+void macro_replay (void)
+{
+	int	n;
+
+	if (prompt_st (" Macro replay (number, * = until EOF/error): ", "",
+		respptr, 7) > 0)
+	{
+		if (respptr[0] == '*')
+		{
+			macro_start (0, TRUE);
+		}
+		else if (sscanf (respptr, "%d", &n) == 1 && n > 0)
+		{
+			macro_start (n, FALSE);
+		}
+		else
+		{
+			val_err ();	/* error: numeral expected */
+		}
+	}
+}
+/* #######################################################################
+ * int macro_steps (void)
+ * purpose:
+ *     The number of keys currently in the macro buffer - the info
+ *     screen's "Macro steps" field.
+ * returns:
+ *     The recorded key count.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+int macro_steps (void)
+{
+	return (macro_len);
+}
+/* #######################################################################
+ * static void status_macro (int force)
+ * purpose:
+ *     Refresh the macro indicator of the status line (at column
+ *     COLS - 16): "REC" while a recording runs, "PLY" while a macro
+ *     replays, blanks otherwise.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int force: 1 = redraw even when unchanged (the caller erased
+ *     the status line); 0 = skip when the state is unchanged.
+ * notes:
+ *     Change-tracked like status_linecol(), so the indicator
+ *     appears and clears without a full status_line() rebuild: a
+ *     replay start/end and the record toggle repaint through
+ *     display()'s tracked call.
+ * ####################################################################### */
+static void status_macro (int force)
+{
+	static int last_state = -1;
+	static int last_cols = -1;
+	int	state;
+	char	*ind;
+
+	if (recording)
+	{
+		state = 1;
+	}
+	else if (replaying)
+	{
+		state = 2;
+	}
+	else
+	{
+		state = 0;
+	}
+	if (!force && state == last_state && COLS == last_cols)
+	{
+		return;
+	}
+	last_state = state;
+	last_cols = COLS;
+	ind = (state == 1) ? "REC" : ((state == 2) ? "PLY" : "   ");
+	stat_print (COLS - 16, ind, NULL, NULL);
+}
+
 /* #######################################################################
  * void out_char (char a)
  * purpose:
@@ -258,7 +619,7 @@ void stat_print (int col, char *st1, char *st2, char *st3)
  * static void status_linecol (int force)
  * purpose:
  *     Refresh the "L n C n" fragment of the status line (at column
- *     COLS - 49): the cursor line and column, followed by the mode
+ *     COLS - 50): the cursor line and column, followed by the mode
  *     indicator (INDENT or PASTE, right-aligned in an 8-column
  *     field; ^Q-P toggles). Margin information lives in the ruler's
  *     L/R marks instead.
@@ -295,7 +656,7 @@ static void status_linecol (int force)
 	last_paste = paste_mode;
 	sprintf (label_pos, "L %-5d C %-5d%s", txt_x, txt_y,
 		paste_mode ? "   PASTE" : "  INDENT");
-	mvwprintw (statuswin, 0, COLS - 49, "%s", label_pos);
+	mvwprintw (statuswin, 0, COLS - 50, "%s", label_pos);
 	wnoutrefresh (statuswin);
 }
 
@@ -374,16 +735,19 @@ void status_line (void)
 	/* Show toggle status */
 	if (MRflag)
 	{
-		stat_print (COLS - 19, "MR", NULL, NULL);			/* Margin Release */
+		stat_print (COLS - 20, "MR", NULL, NULL);			/* Margin Release */
 	}
 	if (insflag)
 	{
-		stat_print (COLS - 24, "INS", NULL, NULL);		/* INSert status */
+		stat_print (COLS - 25, "INS", NULL, NULL);		/* INSert status */
 	}
 	else
 	{
-		stat_print (COLS - 24, "OVR", NULL, NULL);		/* OVeRwrite status */
+		stat_print (COLS - 25, "OVR", NULL, NULL);		/* OVeRwrite status */
 	}
+
+	/* Macro indicator: REC / PLY / blanks */
+	status_macro (1);
 
 	if (helplines)		/* Don't show redundant msg */
 	{
@@ -586,6 +950,15 @@ int prompt_key (char *strptr)
 	int keyin;
 
 	warning (strptr);	/* Show prompt at right edge */
+	/* The wording scheme doubles as the replay-error test: a
+	 * message with the "error:"/"warning:" prefix sets the macro
+	 * error flag, so a '*' replay stops after the pass. Y/N
+	 * questions carry no prefix and never trip it. */
+	if (strncmp (strptr, "error:", 6) == 0
+		|| strncmp (strptr, "warning:", 8) == 0)
+	{
+		macro_errflag = TRUE;
+	}
 	keyin = wait_key ();
 	if (keyin > 255)	/* Unhandled extended key (F-Keys etc.) */
 	{
@@ -1062,6 +1435,9 @@ void display (void)
 
 	/* update cursor position in status line */
 	status_linecol (0);
+
+	/* keep the macro indicator in sync (REC / PLY) */
+	status_macro (0);
 
 	/* keep the tab ruler in sync (row 1) */
 	ruler_paint ();

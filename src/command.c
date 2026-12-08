@@ -51,13 +51,13 @@ void key_scan (void)
 	warnflag2 = warnflag;
 	if (warnflag)				/* Avoid instant overwrite of warnings */
 	{
-		ch = wgetch (promptwin);
+		ch = ts_getkey (promptwin);
 		wrefresh (editwin);
 		warnflag = 0;
 	}
 	else
 	{
-		ch = wgetch (editwin);		/* Await keystroke */
+		ch = ts_getkey (editwin);	/* Await keystroke */
 	}
 	switch (ch)
 	{
@@ -216,6 +216,20 @@ void key_scan (void)
 						 * delete-char capability (kdch1,
 						 * e.g. vt100) sends ESC [ 3 ~
 						 * untranslated */
+		if (macro_replaying ())
+		{
+			/* The peek below reads the TERMINAL - during a
+			 * replay the ESC's tail lives in the macro feed
+			 * instead: a recorded ESC [ 3 ~ replays as the
+			 * deletion, any other fed ESC opens the menu. */
+			if (macro_esc_peek ())
+			{
+				break;
+			}
+			warning ("ESC-");
+			k_key ();
+			break;
+		}
 		/* Peek past the ESC, non-blocking: the terminal sends
 		 * a sequence as one write, so the bytes are queued
 		 * already. A lone ESC peeks ERR and opens the menu
@@ -231,6 +245,12 @@ void key_scan (void)
 				if (c3 == '~')	/* ESC [ 3 ~ = DEL key */
 				{
 					nodelay (editwin, FALSE);
+					/* The peek bypasses the funnel -
+					 * record the tail explicitly so a
+					 * replay can feed it back. */
+					macro_rec ('[');
+					macro_rec ('3');
+					macro_rec ('~');
 					del_left ();
 					break;
 				}
@@ -263,6 +283,12 @@ void key_scan (void)
 	case CNTRL_O:				/* Onscreen commands */
 		warning ("^O-");
 		o_key ();
+		break;
+
+	/* --------- MACROS --------- */
+
+	case CNTRL_V:				/* Macro replay (once) */
+		macro_start (1, FALSE);
 		break;
 
 	/* --------- TOGGLES --------- */
@@ -432,7 +458,8 @@ static void alarm_onscr_hlp (int sig)
  *     The ^Q "quick" command menu: wait for the second key and
  *     dispatch - file top/bottom, find/replace, line start/end, goto
  *     line, delete to end of line, the paste-mode and insert-mode
- *     toggles. Two-key command: main() prints the
+ *     toggles, the macro record toggle (^Q M) and the macro replay
+ *     prompt (^Q E). Two-key command: main() prints the
  *     "^Q-" prompt before calling this.
  * returns:
  *     Nothing; the executed command updates the cursor/screen state.
@@ -531,6 +558,16 @@ void q_key (void)
 
 	case CNTRL_P:			/* Paste mode on/off (auto-indent) */
 		paste_mode = !paste_mode;
+		break;
+
+	case CNTRL_M:			/* Macro record toggle (M masks
+					 * to ^M - a bare RETURN lands
+					 * here too) */
+		macro_record ();
+		break;
+
+	case CNTRL_E:			/* Macro replay: N passes or '*' */
+		macro_replay ();
 		break;
 
 	case CNTRL_Y:			/* Delete to end of line */

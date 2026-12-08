@@ -2367,3 +2367,43 @@ reformed". The reformind branch fast-forwarded to master
 reform's indent carry + the column-based scan floor - the
 wrap and the reform speak one indent language end to end.
 The queue stands empty.
+
+== 2026-12-08 - the macros (branch "macro") ==
+
+The feature round designed in the previous session's discussion,
+implemented while the maintainer adopts the help screens
+concurrently (their merge is the NEXT round; the ^Q help screen
+still needs M/E entries - the reference.txt Macros section is
+done). Branch "macro" in the opencode worktree (the main checkout
+stayed the user's).
+
+Commands: ^Q M (record toggle, REC), ^V (replay once), ^Q E
+(replay N or "*" - PLY). The funnel: ts_getkey() wraps EVERY key
+read; the feed serves one entry per read, so menus and prompts
+consume recorded keys in order. macro_drain() suppresses all
+type-ahead during a replay (the user's requirement) with the
+ESC/^U abort; the natural end drains too. Recording captures the
+funnel's live reads; the ESC-peek's consumed bytes are recorded
+via macro_rec; the buffer caps at 1024 with the auto-stop
+warning; prompt_key's "error:"/"warning:" prefix sets the
+replay-stop flag; the record toggle pops its own keys. Status:
+the user's rearrangement (L/C -50, INS/OVR -25, MR -20, REC/PLY
+-16, help -11) with the change-tracked status_macro writer; the
+info screen gains "Macro steps:".
+
+Grid lessons (three, all harness-side or cosmetic): (1) the PLY
+indicator lagged one keystroke after a natural end - the pass-end
+in ts_getkey now repaints it immediately; (2) expect's `sleep`
+never reads the pty - the editor stalls on output backpressure
+mid-replay and the drain then eats the "during-replay" control
+keys (CORRECTLY - that is the suppression) - pump with
+`expect -timeout N -re ".+" {}` instead; (3) a trailing-newline
+file's marker row is reachable, so the ^X-walk "*" replay STOPS
+naturally at line N+1 - the unending-* scenario needs ^E ^E.
+Forensics worth keeping: the trace-instrumented build
+(serve/live/capture/pasend to stderr) proved the feed order and
+the error-stop; the stale-binary trap (the cc failed, the old
+binary ran) and stderr block-buffering both faked contradictions.
+
+Verified: the 13-scenario grid, smoke 7/7, the four gates, the
+ASan/UBSan pass. NOT merged - the hardware pass pending.
