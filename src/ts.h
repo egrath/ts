@@ -312,6 +312,7 @@ extern int blk_err (char level);
 extern char abandon (void);
 extern int wait_key (void);
 extern int ts_getkey (WINDOW *w);
+extern int macro_entry (void);
 extern int macro_replaying (void);
 extern void out_char (char a);
 extern void stat_print (int col, char *st1, char *st2, char *st3);

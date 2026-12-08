@@ -224,9 +224,6 @@ static int replaying = FALSE;		/* Serving keys from macro_buf */
 static int macro_errflag = FALSE;	/* A replayed command showed an
 					 * "error:"/"warning:" message */
 
-static void status_macro (int force);	/* Forward: the pass-end clears
-					 * the PLY indicator immediately */
-
 /* #######################################################################
  * static void macro_drain (void)
  * purpose:
@@ -260,6 +257,72 @@ static void macro_drain (void)
 		}
 	}
 	while (k != ERR);
+}
+/* #######################################################################
+ * static void macro_pass_end (void)
+ * purpose:
+ *     The pass-boundary decision, shared by the funnel and key_scan's
+ *     entry check: an exhausted feed either starts the next pass
+ *     (a numbered count, or '*' mode while text remains after the
+ *     cursor and no error fired) or ends the replay. An ending
+ *     replay drains the type-ahead first, so nothing typed during
+ *     the replay leaks into normal editing.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Never paints: the caller lets display() do the repaint, so the
+ *     PLY indicator clears and the cursor lands in the text in the
+ *     same update (a paint here would leave the cursor in the top
+ *     bar while the next read blocks).
+ * ####################################################################### */
+static void macro_pass_end (void)
+{
+	macro_idx = 0;
+	if (macro_until)
+	{
+		if (macro_errflag || gap_end >= txt_end)
+		{
+			replaying = FALSE;
+		}
+	}
+	else if (--macro_reps <= 0)
+	{
+		replaying = FALSE;
+	}
+	if (!replaying)
+	{
+		macro_drain ();		/* Drop the replay's type-ahead */
+	}
+}
+/* #######################################################################
+ * int macro_entry (void)
+ * purpose:
+ *     key_scan's entry-side replay handling, run before any key is
+ *     read: suppress type-ahead (macro_drain - ESC/^U abort), then
+ *     take the pass boundary. Returns 1 when the replay just ended
+ *     or was aborted: key_scan returns without reading, and the main
+ *     loop's display() repaints - the PLY indicator clears at once
+ *     and the hardware cursor is placed back in the text.
+ * returns:
+ *     1 = the replay ended, key_scan must return; 0 = read on (the
+ *     feed is active again or the replay is over and gone).
+ * parameters:
+ *     None.
+ * ####################################################################### */
+int macro_entry (void)
+{
+	if (!replaying)
+	{
+		return (0);
+	}
+	macro_drain ();				/* Suppress type-ahead; ESC/^U abort */
+	if (replaying && macro_idx >= macro_len)
+	{
+		macro_pass_end ();		/* The pass is done: end or restart */
+	}
+	return (!replaying);
 }
 /* #######################################################################
  * int macro_replaying (void)
@@ -325,13 +388,12 @@ int macro_esc_peek (void)
  *     promptwin in wait_key) - live reads keep the caller's refresh
  *     semantics.
  * notes:
- *     The pass-end bookkeeping lives here too: an exhausted feed
- *     either starts the next pass (a numbered count, or '*' mode
- *     while text remains after the cursor and no error fired) or
- *     ends the replay. A replay that ends naturally drains the
- *     type-ahead first, so nothing typed during the replay leaks
- *     into normal editing. Live reads capture into the macro buffer
- *     when a recording runs (macro_rec).
+ *     The pass-boundary bookkeeping (macro_pass_end) lives at the
+ *     exhaustion of the feed: a numbered count starts the next pass,
+ *     '*' mode runs while text remains after the cursor and no error
+ *     fired. Live reads capture into the macro buffer when a
+ *     recording runs (macro_rec). The funnel never paints - the
+ *     callers' display() owns the screen.
  * ####################################################################### */
 int ts_getkey (WINDOW *w)
 {
@@ -339,35 +401,14 @@ int ts_getkey (WINDOW *w)
 
 	if (replaying)
 	{
-		macro_drain ();		/* Suppress type-ahead; ESC/^U abort */
 		if (macro_idx >= macro_len)		/* The pass is done */
 		{
-			macro_idx = 0;
-			if (macro_until)
-			{
-				if (macro_errflag || gap_end >= txt_end)
-				{
-					replaying = FALSE;
-				}
-			}
-			else if (--macro_reps <= 0)
-			{
-				replaying = FALSE;
-			}
-			if (!replaying)
-			{
-				macro_drain ();	/* Drop the replay's type-ahead */
-			}
+			macro_pass_end ();
 		}
 		if (replaying)
 		{
 			return (macro_buf[macro_idx++]);
 		}
-		/* The replay just ended (naturally or by the drain's
-		 * abort): clear the PLY indicator NOW - the next read
-		 * blocks until a key, and the lag would show one
-		 * keystroke late. */
-		status_macro (0);
 	}
 	key = wgetch (w);
 	if (recording)
@@ -422,13 +463,14 @@ void macro_rec (int key)
  *     The replay feeds one key per read through ts_getkey(); the
  *     user's ESC or ^U aborts (macro_drain). Replays never nest: a
  *     ^V or ^Q E during a recording is refused, and an empty macro
- *     beeps without starting.
+ *     beeps with "warning: no macro defined " instead of starting.
  * ####################################################################### */
 void macro_start (int reps, int until)
 {
 	if (macro_len == 0)
 	{
 		beep ();
+		prompt_key ("warning: no macro defined ");
 		return;
 	}
 	if (recording || replaying)		/* No nesting */
@@ -485,13 +527,21 @@ void macro_record (void)
  *     None.
  * notes:
  *     An empty answer (bare RETURN) cancels; any other non-numeric
- *     answer beeps "error: numeral expected", like ^Q I. The count
- *     read is passes of the whole macro, not keystrokes.
+ *     answer beeps "error: numeral expected", like ^Q I. With no
+ *     macro recorded the command warns ("warning: no macro
+ *     defined ") without showing the prompt at all. The count read
+ *     is passes of the whole macro, not keystrokes.
  * ####################################################################### */
 void macro_replay (void)
 {
 	int	n;
 
+	if (macro_len == 0)			/* Nothing recorded: warn, no prompt */
+	{
+		beep ();
+		prompt_key ("warning: no macro defined ");
+		return;
+	}
 	if (prompt_st (" Macro replay (number, * = until EOF/error): ", "",
 		respptr, 7) > 0)
 	{
@@ -539,6 +589,12 @@ int macro_steps (void)
  *     appears and clears without a full status_line() rebuild: a
  *     replay start/end and the record toggle repaint through
  *     display()'s tracked call.
+ *     The paint is VIRTUAL (wnoutrefresh, never stat_print's
+ *     wrefresh): leaveok(statuswin) stops curses from tracking the
+ *     cursor movement a wrefresh's cell writes cause, so a
+ *     wrefresh here would leave the hardware cursor in the status
+ *     line - display()'s tail doupdate outputs the cells AND
+ *     places the cursor back in the text in one update.
  * ####################################################################### */
 static void status_macro (int force)
 {
@@ -566,7 +622,8 @@ static void status_macro (int force)
 	last_state = state;
 	last_cols = COLS;
 	ind = (state == 1) ? "REC" : ((state == 2) ? "PLY" : "   ");
-	stat_print (COLS - 16, ind, NULL, NULL);
+	mvwprintw (statuswin, 0, COLS - 16, "%s", ind);
+	wnoutrefresh (statuswin);		/* Virtual: display() places the cursor */
 }
 
 /* #######################################################################

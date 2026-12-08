@@ -2407,3 +2407,21 @@ binary ran) and stderr block-buffering both faked contradictions.
 
 Verified: the 13-scenario grid, smoke 7/7, the four gates, the
 ASan/UBSan pass. NOT merged - the hardware pass pending.
+
+== 2026-12-08 - the macro hardware-pass findings (branch "macro") ==
+
+The maintainer's pass on build/ts: two findings. (1) an empty
+macro replayed silently beeped - now "warning: no macro defined "
+(^Q E warns BEFORE its count prompt). (2) the cursor stayed in
+the top bar after a replay: the funnel's pass-end painted the PLY
+clear and then blocked on the live read - the only refresh with
+no display() after it. Rule adopted: THE FUNNEL NEVER PAINTS.
+The end handling moved to key_scan's entry (macro_entry()):
+drain/abort -> the pass boundary (macro_pass_end, shared with the
+funnel's exhaustion) -> return-without-reading, so the loop's
+display() repaints - PLY gone the moment the replay ends (the
+user's requirement, abort included) and the cursor back in the
+text. Grid additions: S9/S10 (the empty-macro warnings; ^Q E
+without the prompt) and S11 (the killed session's last CUP rests
+in the text area - vt.py cannot see the cursor, the raw log
+can). Four gates + smoke re-run green.

@@ -32,6 +32,10 @@
  * parameters:
  *     None.
  * notes:
+ *     At entry, a finished or aborted macro replay is taken here
+ *     (macro_entry): key_scan returns without reading a key so the
+ *     main loop's display() repaints - the PLY indicator clears and
+ *     the cursor lands back in the text.
  *     While warnflag is set (a warning on screen) the first keystroke
  *     is consumed just to repaint the text - RETURN/SPACE clear the
  *     warning instead of acting. Alphabetics in the menus are masked
@@ -47,6 +51,11 @@ void key_scan (void)
 	int	c3 = ERR;
 
 	disp_mode = dnothing;		/* Default to no redisplay */
+
+	if (macro_entry ())			/* A replay ended/aborted: no key */
+	{
+		return;					/* - display() repaints (PLY off) */
+	}
 
 	warnflag2 = warnflag;
 	if (warnflag)				/* Avoid instant overwrite of warnings */

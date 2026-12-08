@@ -9,6 +9,7 @@
 # so the replay shows the plain cell writes).
 import sys, re
 data = open(sys.argv[1], 'rb').read().decode('latin1')
+show_cursor = '--cursor' in sys.argv
 W, H = 80, 24
 scr = [[' '] * W for _ in range(H)]
 r = c = 0
@@ -71,5 +72,10 @@ while i < len(data):
         scr[r][c] = ch
         c = min(W - 1, c + 1)
     i += 1
-for row in scr:
-    print('|' + ''.join(row).rstrip() + '|')
+if show_cursor:
+    # The hardware cursor's resting place (1-based): the replay tracks
+    # CUP and the relative moves (CR/CUD/...) alike.
+    print('cursor: %d %d' % (r + 1, c + 1))
+else:
+    for row in scr:
+        print('|' + ''.join(row).rstrip() + '|')

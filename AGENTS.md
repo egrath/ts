@@ -144,8 +144,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   all declarations at the top of a block.
 - Single-file helpers are `static` and kept out of `ts.h` (currently:
   `test`, `count_lf`, `jumpmark_fwd`, `jumpmark_bwd`, `dsp_line`,
-  `disp_page`, `status_linecol`, `ruler_paint`, `help_line`,
-  `overwrite_query`, `blk_clamp`, `shell_escape`, `do_alloc` - and
+  `disp_page`, `status_linecol`, `status_macro`, `ruler_paint`, `help_line`,
+  `overwrite_query`, `macro_drain`, `macro_pass_end`, `blk_clamp`,
+  `shell_escape`, `do_alloc` - and
   the `alarm_*_hlp` trampolines, covered by their own rule below;
   new static helpers belong in this list).
 - Format-string helpers: `stat_print` and `status` have fixed argument lists
@@ -271,6 +272,33 @@ cursor clamps at the marker start and nothing can be written behind it.
   session (0 findings). NOT merged - the user's hardware pass
   pending; the help screens are the user's concurrent round (the
   ^Q screen needs M/E entries there).
+- 2026-12-08 - the hardware-pass round on the same branch (the
+  maintainer ran build/ts): TWO findings, both fixed by moving the
+  end-of-replay repaint out of the funnel. (1) ^V/^Q E with
+  nothing recorded beeped silently - now "warning: no macro
+  defined " (prompt_key; the prefix sets macro_errflag
+  harmlessly - no replay is running), and ^Q E warns BEFORE its
+  count prompt (macro_replay checks up front; macro_start keeps
+  the guard for ^V). (2) after a replay the hardware cursor
+  stayed in the top bar: the funnel's pass-end painted the PLY
+  clear (stat_print -> wrefresh(statuswin)) and then blocked on
+  the live read - the only refresh in the editor with no
+  display() after it to re-place the cursor. The rule now: THE
+  FUNNEL NEVER PAINTS. The end handling moved to key_scan's entry
+  (macro_entry()): drain (ESC/^U abort) -> the pass boundary
+  (macro_pass_end, shared with the funnel's exhaustion path) ->
+  return-without-reading, so the main loop's display() repaints:
+  PLY clears THE MOMENT the replay ends (the user's requirement;
+  the abort path included - the earlier one-keystroke lag
+  accepted in discussion is gone) and the cursor lands in the
+  text. The mid-iteration exhaustion (a feed that ends inside a
+  menu/prompt) still ends in the funnel; display() follows in the
+  same loop cycle. ts.h gains only macro_entry; the statics stay
+  hidden (the AGENTS.md static list gained status_macro,
+  macro_drain, macro_pass_end). Grid additions: S9 (^V empty ->
+  the warning), S10 (^Q E empty -> the warning, NO prompt),
+  S11 (the killed session's last CUP rests in the text area -
+  vt.py cannot track the cursor, the raw log can).
 
 - 2026-12-01 — The reform carries the paragraph's indent (the
   maintainer's design question: ^B on a long indented line -

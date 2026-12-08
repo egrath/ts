@@ -268,6 +268,9 @@ TextStar records keystrokes and replays them.
                 that many times, "*" repeats until the end of the
                 text or the first replayed error. Example:
                 ^Q E  4 RETURN  plays the macro four times
+                With nothing recorded, ^V and ^Q E answer
+                "warning: no macro defined" (^Q E without showing
+                the count prompt)
 
 While a macro replays (the status line shows PLY), the keyboard is
 yours only for stopping it: every key typed during the replay is
