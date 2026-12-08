@@ -211,6 +211,15 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-08 — the version bumped to 0.9: the release carries the
+  macros (^Q M/^V/^Q E with the ts_getkey funnel, the type-ahead
+  suppression, the buffer-full and error-prefix stops), the three
+  display fixes from the hardware pass (the last-line whole-row
+  render, next_line's txt_end bound, the strict gap-skip), the
+  clamped-Down no-op at the last line, and the help screens'
+  macro entries. Verified: the info screen renders
+  "TextStar, version 0.9".
+
 - 2026-12-08 — the clamped Down at the last line is a NO-OP (the
   maintainer's fourth report: after a macro's Tab + ^Q S + Down
   replayed onto the marker row, the cursor displayed at column 1

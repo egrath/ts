@@ -2518,3 +2518,11 @@ returns without touching the gap; the cursor stays exactly
 where it was. The Up clamp is unaffected. Verified: the exact
 scenario (^G deletes the tab, 'x' lands at the cursor, the file
 = "\ttest\nx\t"), the four gates, smoke, the grid.
+
+== 2026-12-08 - version 0.9 (on master) ==
+
+The version bumped to 0.9 (src/version.h; the only place the
+version lives). The release carries the macros round + the
+hardware-pass display fixes + the clamped-Down no-op + the help
+screens' macro entries. The info screen verified rendering
+"TextStar, version 0.9".
