@@ -6,7 +6,7 @@
  `^QR` beg. of doc
  `^QC` end of doc       MACRO
  `^QI` line number    `^QM` record
-                      `^QE` replay macro
+                    `^QE` replay macro
 
 
 

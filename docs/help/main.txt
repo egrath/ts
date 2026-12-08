@@ -6,7 +6,7 @@
   `^S` left            `^R` up screen        `^T` word             `^B` reformat
   `^D` right           `^C` down screen      `^Y` line             `^P` ins. symbol
   `^A` word left                           `^U` unerase          `^^` change case
-  `^F` word right                                                  `^V` replay macro
+  `^F` word right                                              `^V` replay macro
 
      For further help, press K for block/file, Q for quick, O for onscreen.
 
