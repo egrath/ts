@@ -508,3 +508,136 @@ int main (int argc, char *argv[])
 		key_scan ();
 	}
 }
+
+/* #######################################################################
+ * void ts_abort (int sig)
+ * purpose:
+ *     The signal handler that tries to preserve the user's work when
+ *     the editor dies: leave curses, pick a save directory ($HOME on
+ *     UNIX, $TEMP/$TMP on DOS), build an unused "TSsaved.<pid>[.n]"
+ *     name, sanity-check the gap pointers, save the whole text via
+ *     save_fname() and report what happened. Fatal signals then re-
+ *     raise themselves for a core image.
+ * returns:
+ *     Does not return (exit(1)).
+ * parameters:
+ *     int sig: the signal number that invoked the handler (SIGINT,
+ *     SIGTERM, SIGSEGV, ... per platform).
+ * notes:
+ *     Re-arms itself with SIG_IGN first so a second signal cannot
+ *     interrupt the save. Old SUEsaved.* files are simply not found
+ *     any more - the prefix followed the rename.
+ * ####################################################################### */
+void ts_abort (int sig)
+{
+	char *homeptr;
+	char savname[TXTNAME_SIZE];
+	int n;
+	FILE *probe;
+
+	endwin ();
+	printf ("\n");
+
+	if (signal (sig, SIG_IGN) == SIG_ERR)
+	{
+		perror ("TextStar signal");
+	}
+
+	/* Look for a directory to save the work in */
+#ifdef UNIX
+	if ((homeptr = getenv ("HOME")) == (char *) NULL ||
+		strlen (homeptr) > TXTNAME_SIZE - 32)
+	{
+		homeptr = "/tmp";	/* not good, better than nothing */
+	}
+#endif
+#ifdef DOS
+	homeptr = getenv ("TEMP");
+	if (homeptr == (char *) NULL)
+	{
+		homeptr = getenv ("TMP");
+	}
+	if (homeptr == (char *) NULL || strlen (homeptr) > TXTNAME_SIZE - 32)
+	{
+		homeptr = ".";		/* current directory */
+	}
+#endif
+
+	/* Build a unique filename that is not in use (replaces tempnam()) */
+	for (n = 0; n < 1000; n++)
+	{
+		if (n == 0)
+		{
+			sprintf (savname, "%s/TSsaved.%ld", homeptr, (long) getpid ());
+		}
+		else
+		{
+			sprintf (savname, "%s/TSsaved.%ld.%d", homeptr,
+				(long) getpid (), n);
+		}
+		if ((probe = fopen (savname, "rb")) == (FILE *) NULL)
+		{
+			break;		/* Name not taken */
+		}
+		fclose (probe);
+	}
+
+	strcpy (txtname, savname);	/* Make it the new filename */
+
+	fprintf (stderr, "TextStar: ");	/* Display signal received */
+	switch (sig)
+	{
+#ifdef UNIX
+	case SIGHUP:
+		fprintf (stderr, "Hangup");
+		break;
+	case SIGQUIT:
+		fprintf (stderr, "Quit");
+		break;
+	case SIGSYS:
+		fprintf (stderr, "Bad system call");
+		break;
+	case SIGBUS:
+		fprintf (stderr, "Bus error");
+		break;
+#endif
+	case SIGINT:
+		fprintf (stderr, "Interrupt");
+		break;
+	case SIGTERM:
+		fprintf (stderr, "Terminate");
+		break;
+	case SIGSEGV:
+		fprintf (stderr, "Segment violation");
+		break;
+	case SIGILL:
+		fprintf (stderr, "Illegal instruction");
+		break;
+	}
+	fprintf (stderr, " signal received, attempting to save your work...");
+
+	/* Do a little sanity checking before attempting save */
+	if ((gap_beg > txt_end) || (gap_beg < txt_beg) ||
+		(gap_end > txt_end) || (gap_end < txt_beg))
+	{
+		gap_beg = gap_end = (txt_beg + (txt_end - txt_beg) / 2);
+	}
+
+	if (save_fname ())
+	{
+		fprintf (stderr, "\nTextStar: work saved to \"%s\".\n", txtname);
+	}
+	/* Note: 'vi' uses /usr/preserve/[username] directory & sends mail */
+
+#ifdef UNIX
+	if (sig == SIGSYS || sig == SIGILL || sig == SIGBUS ||
+		sig == SIGSEGV)
+	{
+		kill (0, sig);	/* try for core image too */
+	}
+#endif
+	exit (1);
+}
+
+/********************** FILE I/O ROUTINES *********************/
+

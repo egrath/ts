@@ -25,10 +25,10 @@ BUILDDIR = build
 TARGET = ${BUILDDIR}/ts
 
 SOURCES = ${SRCDIR}/command.c ${SRCDIR}/data.c ${SRCDIR}/display.c \
-	${SRCDIR}/funcs.c ${SRCDIR}/ts.c ${SRCDIR}/help.c ${SRCDIR}/macro.c ${SRCDIR}/search.c ${SRCDIR}/blocks.c
+	${SRCDIR}/funcs.c ${SRCDIR}/ts.c ${SRCDIR}/help.c ${SRCDIR}/macro.c ${SRCDIR}/search.c ${SRCDIR}/blocks.c ${SRCDIR}/files.c
 
 OBJS = ${BUILDDIR}/command.o ${BUILDDIR}/data.o ${BUILDDIR}/display.o \
-	${BUILDDIR}/funcs.o ${BUILDDIR}/ts.o ${BUILDDIR}/help.o ${BUILDDIR}/macro.o ${BUILDDIR}/search.o ${BUILDDIR}/blocks.o
+	${BUILDDIR}/funcs.o ${BUILDDIR}/ts.o ${BUILDDIR}/help.o ${BUILDDIR}/macro.o ${BUILDDIR}/search.o ${BUILDDIR}/blocks.o ${BUILDDIR}/files.o
 
 ################# Do not modify below this line #####################
 
@@ -106,5 +106,9 @@ ${BUILDDIR}/search.o : ${SRCDIR}/search.c ${SRCDIR}/ts.h
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
 
 ${BUILDDIR}/blocks.o : ${SRCDIR}/blocks.c ${SRCDIR}/ts.h
+	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
+	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
+
+${BUILDDIR}/files.o : ${SRCDIR}/files.c ${SRCDIR}/ts.h
 	@test -d ${BUILDDIR} || mkdir -p ${BUILDDIR}
 	${CC} -c ${CFLAGS} ${EFLAGS} $< -o $@
