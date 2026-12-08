@@ -2541,3 +2541,26 @@ smoke) and at the end by the symbol inventory (nm -g: NOTHING
 missing) and the 16-scenario grid. Commits cc4d191 (help),
 72c94e7 (macro), b3fac5b (search), 4c3a79b (blocks), ec5ae7c
 (files), 807d37f (edit).
+
+== 2026-12-08 - the I/O abstraction (branch "io") ==
+
+curses demoted to a backend: ts.h carries the terminal-independent
+vocabulary (ts_win, TS_ATTR_* bits + the semantic *_VIDEO defines,
+TS_KEY_* with own numbers, TS_COLS/TS_LINES renamed from the
+COLS/LINES macros) and the ts_ surface (term_init/layout/done,
+set_cursor, attr_set/on/off, addch/addstr state-wearing, put_cell
+explicit-attr, clrtoeol/erase/rule, update/flush/refresh,
+scroll_ok, delete_line/insert_line, read_key/peek_key/unread_key,
+copy_bg/touch, beep, cursor_visible, term_name). src/io_curses.c
+= the only curses.h (the ULTRIX shims + the prototype fills live
+there now); a curses-less target = io_vms.c/io_panos.c per the
+maintainer's naming. The conversions that mattered: prompt_st's
+echo column tracked locally (getyx/mvwdelch gone), prompt()'s
+quirks = ts_copy_bg/ts_touch, do_help's underline = ts_rule,
+toggle_help = ts_term_layout. VERIFIED with the byte-diff: the
+identical session through the pre/post binaries = the pty logs
+BYTE-IDENTICAL (the reference = the same commit minus the io
+work; a stale reference = false diffs - burned once on the
+missing move_x fix). The four gates + smoke + the grid green.
+THE RULE: no curses.h outside io_curses.c, no w* calls outside
+it, the ts_ surface is the contract.
