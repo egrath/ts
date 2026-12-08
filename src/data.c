@@ -495,22 +495,42 @@ int line_y (int col)
  *     short lines on the way.
  * returns:
  *     The line number actually reached (less than requested when the
- *     text ran out at the top or bottom).
+ *     text ran out at the top or bottom; the bottom clamp is a
+ *     no-op - the cursor stays where it was).
  * parameters:
  *     int line_no: the desired text row (1-based).
  * notes:
  *     The column restore is why the cursor "sticks" to its column
- *     when moving through lines with TABs.
+ *     when moving through lines with TABs. A downward move that
+ *     cannot shift even one line (the cursor already on the last
+ *     unterminated line) does not touch the gap at all: moving it
+ *     to txt_end would desync the insert position from the
+ *     displayed column.
  * ####################################################################### */
 int move_x (int line_no)
 {
 	int old_y;
+	int shifted;
 
 	if (line_no == txt_x)
 	{
 		return (txt_x);
 	}
-	line_no = txt_x + new_line ((int) line_no - txt_x);
+	shifted = new_line ((int) line_no - txt_x);
+	if (shifted == 0 && line_no > txt_x)
+	{
+		/* The Down hit the bottom: the cursor is already on the
+		 * last (unterminated) line, and new_line's bound left
+		 * txt_ptr at txt_end - the line's END, not the cursor's
+		 * position. Moving the gap there put the insert position
+		 * directly before the [EOF] marker while txt_y kept
+		 * claiming the old column (the status lied, ^G hit the
+		 * marker). WordStar semantics: the Down at the last
+		 * line is a no-op - the cursor stays exactly where it
+		 * was, gap and column both. */
+		return (txt_x);
+	}
+	line_no = txt_x + shifted;
 	old_y = txt_y;
 	txt_y = 1;
 	text_move ();		/* Move text, preserving blocks, etc. */
