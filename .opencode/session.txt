@@ -2526,3 +2526,18 @@ version lives). The release carries the macros round + the
 hardware-pass display fixes + the clamped-Down no-op + the help
 screens' macro entries. The info screen verified rendering
 "TextStar, version 0.9".
+
+== 2026-12-08 - the modularization (branch "split") ==
+
+funcs.c (2621 lines) and display.c (1782) split into thematic
+compilation units; ts.c/data.c/command.c stay whole, ts.h stays
+the one map. New files: help.c (the overlay screens), macro.c
+(the funnel + the record/replay machine), search.c, blocks.c,
+files.c, edit.c (funcs.c renamed, 97% similarity). ts_abort ->
+ts.c; the ULTRIX shims + wait_key stay in display.c; regen.sh
+targets help.c; all three Makefiles carry the ten objects.
+Mechanics: pure code motion; verified per step (the four gates +
+smoke) and at the end by the symbol inventory (nm -g: NOTHING
+missing) and the 16-scenario grid. Commits cc4d191 (help),
+72c94e7 (macro), b3fac5b (search), 4c3a79b (blocks), ec5ae7c
+(files), 807d37f (edit).
