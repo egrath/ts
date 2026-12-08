@@ -14,7 +14,11 @@ with modern compilers (macOS clang, Linux gcc) while keeping behavior identical.
 Already removed vs. the original: F-key mode, novice mode, environment-variable
 configuration, color support. Added: line/column indicator in the status
 line, the tab ruler below it (with WordStar-style L/R margin marks),
-auto-indent on RETURN and ^N, HOME/END line keys.
+auto-indent on RETURN and ^N, HOME/END line keys, keystroke macros
+(^Q M record, ^V replay once, ^Q E replay N/*), and a terminal I/O
+abstraction (src/io_curses.c) that makes curses a swappable backend
+rather than a dependency. The sources are split into ten thematic
+compilation units (see the source map below).
 
 ## Source map
 
@@ -31,7 +35,7 @@ auto-indent on RETURN and ^N, HOME/END line keys.
 | `src/blocks.c` | Block operations: `block_funcs`, `blk_clamp`, `blk_err`, `writeblk`, `readblk` |
 | `src/files.c` | Files and sessions: `save`/`load` (line-ending translation, the atomic save), `save_fname`, `name`, `new_file`, `save_func`/`quit_func`/`exit_func`, `set_file_mode`, `do_shell`, `shell_escape` |
 | `src/command.c` | Input dispatch: `key_scan` and the ^Q/^K/^O menus (`q_key`/`k_key`/`o_key`), SIGALRM trampolines for the timed help screens |
-| `src/ts.h` | Shared types, globals (`extern`), full C89 prototypes |
+| `src/ts.h` | Shared types, the I/O backend vocabulary, globals (`extern`), full C89 prototypes |
 | `src/version.h` | Version string |
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
@@ -148,6 +152,14 @@ cursor clamps at the marker start and nothing can be written behind it.
   unistd.h does not declare it.
 - **Strict C89, no GNU extensions.** Function definitions in prototype form;
   all declarations at the top of a block.
+- **The I/O backend is the only curses speaker.** `curses.h` is included
+  by `src/io_curses.c` alone; no other file may include it, call `w*`
+  functions, or see `WINDOW`/`chtype`/`KEY_*`/`A_*`. The core talks to the
+  terminal exclusively through the `ts_` surface declared in `ts.h`
+  (windows as `ts_win`, attributes as `TS_ATTR_*` bits, keys as
+  `TS_KEY_*`, `TS_COLS`/`TS_LINES`). A new platform = a new backend file
+  (`io_<platform>.c`) implementing the same surface, plus a Makefile
+  choice.
 - Single-file helpers are `static` and kept out of `ts.h` (currently,
   grouped by their file: data.c has `test`, `count_lf`,
   `jumpmark_fwd`, `jumpmark_bwd`; display.c has `status_linecol`,
@@ -1511,16 +1523,20 @@ cursor clamps at the marker start and nothing can be written behind it.
   extended curses; ncurses is not used there). cursesX.h declares
   `wgetch`/`wmove`/etc. but NOT
   `wrefresh`/`wattrset`/`wclrtoeol`/`wnoutrefresh`/`doupdate`/`curs_set`/
-  `nodelay`/`ungetch`/`leaveok` — ts.h prototypes them under
-  `#ifdef ULTRIX`. cursesX.a additionally does not IMPLEMENT
-  `ungetch` and `curs_set` — display.c carries local shim
+  `nodelay`/`ungetch`/`leaveok` — io_curses.c prototypes them under
+  `#ifdef ULTRIX` (they moved out of ts.h with the I/O backend
+  layer). cursesX.a additionally does not IMPLEMENT
+  `ungetch` and `curs_set` — io_curses.c carries local shim
   definitions (`#ifdef ULTRIX`): a LIFO pushback stack served by
-  `wait_key()` (key_scan's ESC-peek is the only producer) and a
-  no-op cursor call (the documented no-cursor-hiding limitation).
+  `ts_read_key()`/`ts_peek_key()` (key_scan's ESC-peek is the only
+  producer) and a no-op cursor call inside `ts_cursor_visible()`
+  (the documented no-cursor-hiding limitation).
   It also has no color API (mono
   build) and no `KEY_SLEFT`/`KEY_SRIGHT`/`KEY_SUSPEND`/`KEY_HELP`/
-  `KEY_SFIND` codes (emulated, dead cases). More missing declarations
-  may surface — same one-line fix pattern. Runtime-verified by the
+  `KEY_SFIND` codes (the backend's fallback defines; the core sees
+  only TS_KEY_*). More missing declarations
+  may surface — same one-line fix pattern, now in io_curses.c.
+  Runtime-verified by the
   maintainer: the DEL key works (xterm and vt100 TERMs, with the
   ESC-sequence peek handling the kdch1-less terminfo).
 - `ts_abort()` runs after `endwin()`, so its `beep()`/`prompt_key()` calls operate
