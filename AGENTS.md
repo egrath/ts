@@ -93,8 +93,10 @@ cursor clamps at the marker start and nothing can be written behind it.
   are the override points for other targets.
 - `make clean` empties `build/` but keeps the directory; `make install`
   strips + moves the binary to `BINDIR`.
-- Smoke tests: `sh tests/smoke.sh` (expect + xxd) — runs seven pty-driven
-  round-trip tests against `build/ts`; run after every change.
+- Smoke tests: `sh tests/smoke.sh` (expect + xxd + python3 for the
+  vt.py replay in test 8) — runs eight pty-driven round-trip tests
+  against `build/ts` (test 8 checks the SCREEN, not just saved
+  files); run after every change.
 - Display verification: `tests/vt100n.terminfo` (a vt100 terminfo with
   `csr`/`ri` stripped — install with `tic tests/vt100n.terminfo`, run
   the editor with `TERM=vt100n`) and `tests/vt.py` (a minimal ANSI
