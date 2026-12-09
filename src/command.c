@@ -175,9 +175,10 @@ void key_scan (void)
 			break;
 		}
 		do_help (PRIMARY, TS_WIN_EDIT);
-		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
 		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
+		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
 		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 		ts_refresh (TS_WIN_EDIT);
 		ch = wait_key ();
 		if ((ch < 255) && (ch >= '@'))

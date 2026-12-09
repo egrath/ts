@@ -230,6 +230,48 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-09 — the prompt-Backspace fix (the maintainer's report:
+  ^Q-F, enter a space, press BS - "the prompt is gone"; same on
+  ^K-N): a conversion regression with TWO more on top, all in the
+  prompt-echo path. THE ROOT: the io conversion replaced
+  prompt_st's getyx/mvwdelch with a locally tracked echo column
+  `pcol` but tracked it RELATIVE (0 at the echo start) while the
+  BS branch used it as an ABSOLUTE window column - the BS landed
+  the cursor INSIDE the prompt text ("Find text: " is 11 columns,
+  one typed char = pcol 1) and ts_clrtoeol wiped the row from
+  there. FIX: prompt() returns the absolute column just past the
+  formatted prompt (it already knew col + strlen); prompt_st
+  initializes pcol from it. REGRESSION 2: the conversion dropped
+  the old "wattrset (promptwin, 0)" after prompt() ("Don't hilite
+  user text") - every typed echo rendered bold. REGRESSION 3 (the
+  systematic sweep found it): ALL FIVE help-prompt sites
+  (block_hlp/quick_hlp/onscr_hlp/info_func, the ^J menu in
+  command.c) dropped the old "wattrset (editwin, A_NORMAL)"
+  after "Press any key" - the edit window's attr state stayed
+  BOLD and leaked into subsequent paints; and the "restored"
+  ts_clrtoeol those sites got in the first diff round is NOT in
+  the original (the row is blank by do_help's erase) - removed;
+  command.c's site also regains the original attr-BEFORE-cursor
+  order. VERIFIED: the fixed binary's pty output is BYTE-IDENTICAL
+  to the pre-io reference for the full macro session AND the
+  mid-prompt kill probe (`\b \b` erase, plain echo); the edge
+  matrix (BS on empty echo = no-op, repeated BS, ^P ^A underlined
+  echo + BS, the ^K-N "Name file: fox" repro) - 0 multi-column
+  wipes; smoke gained test 8 (BS-in-prompt, 8/8); the four gates.
+  THREE LESSONS. (1) vt.py is BLIND TO ATTRIBUTES: "screens
+  identical" said nothing about the bold leak - the raw-SGR scan
+  (the help round's instrument) is the attribute check. (2) The
+  io merge's "byte-identical" verdict was a FALSE POSITIVE - the
+  committed conversion demonstrably differed at the prompt echo
+  while the diff said identical; the harness now asserts the two
+  spawn lines name different binaries. (3) Verify a fix against
+  the ORIGINAL's byte stream, not against a hypothesis about it:
+  the clrtoeol "restore" added a call the original never had
+  (the stale reference strikes again). THE RULE: a conversion
+  must be diffed against the actual pre-conversion binary, the
+  harness must prove it ran two binaries, and attribute-scoped
+  regressions need an SGR scan, not a text-only screen diff.
+
 - 2026-12-08 — the I/O abstraction layer (branch "io", merged to
   master): curses is now a BACKEND, not a dependency. src/ts.h
   carries the terminal-independent vocabulary — enum ts_win (five

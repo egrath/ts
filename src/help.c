@@ -110,8 +110,8 @@ void block_hlp (void)
 		do_help (htype, TS_WIN_EDIT);	/* Show in edit window */
 		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
 		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
-		ts_clrtoeol (TS_WIN_EDIT);
 		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
@@ -137,8 +137,8 @@ void quick_hlp (void)
 		do_help (QUICK, TS_WIN_EDIT);	/* Show in edit window */
 		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
 		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
-		ts_clrtoeol (TS_WIN_EDIT);
 		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
@@ -164,8 +164,8 @@ void onscr_hlp (void)
 		do_help (ONSCREEN, TS_WIN_EDIT);	/* Show in edit window */
 		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
 		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
-		ts_clrtoeol (TS_WIN_EDIT);
 		ts_addstr (TS_WIN_EDIT, "Press any key");
+		ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 		ts_refresh (TS_WIN_EDIT);
 		wait_key ();
 	}
@@ -217,8 +217,8 @@ void info_func (void)
 	wp2 ("     Terminal type: `%s`\n", ts_term_name ());
 	ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
 	ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
-	ts_clrtoeol (TS_WIN_EDIT);
 	ts_addstr (TS_WIN_EDIT, "Press any key");
+	ts_attr_set (TS_WIN_EDIT, TS_ATTR_NORMAL);
 	ts_refresh (TS_WIN_EDIT);
 	wait_key ();					/* Get key */
 	status_line ();

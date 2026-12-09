@@ -2577,3 +2577,37 @@ and io_curses.obj was missing from the wcc OBJS (the link's
 undefined ts_ references). And the mingw's stale objects masked
 the breakage once - a mingw "clean" means nothing without a
 clean rebuild. All fixed; the four gates + smoke green.
+
+== 2026-12-09 - the prompt-Backspace fix (master) ==
+
+The maintainer's report: ^Q-F, enter a space, press BS - the prompt
+itself is deleted; same on ^K-N. Root: the io conversion's prompt_st
+tracked the echo column RELATIVE (pcol=0 at the echo start) but the
+BS branch used it as an ABSOLUTE window column - BS landed inside the
+prompt text and ts_clrtoeol wiped the row from there. The pre-io code
+used getyx (absolute) + mvwdelch. Fix: prompt() returns the absolute
+column past the prompt text (void -> int; other callers ignore it);
+prompt_st seeds pcol from it. Two more conversion regressions fixed
+in the same round: (2) the dropped "wattrset(promptwin, 0)" after
+prompt() - the typed echo rendered bold; restored as
+ts_attr_set(TS_WIN_PROMPT, TS_ATTR_NORMAL). (3) a systematic sweep
+found ALL FIVE help-prompt sites (block_hlp/quick_hlp/onscr_hlp/
+info_func, the ^J menu in command.c) missing the old
+"wattrset(editwin, A_NORMAL)" after "Press any key" - the bold attr
+leaked into subsequent paints (invisible to vt.py, which does not
+track attributes; caught in the raw SGR bytes). Also removed the
+ts_clrtoeol those sites had "restored" in the first diff round - the
+original has no clrtoeol there (do_help's erase guarantees the blank
+row); command.c's site regains the original attr-before-cursor order.
+VERIFIED: full macro session vs the pre-io reference (ts_ref2) =
+BYTE-IDENTICAL with hardened harness (spawn lines asserted to name
+different binaries); mid-prompt kill probe = identical bytes (\b \b
+erase, plain echo); edge matrix (empty-echo BS no-op, repeated BS,
+^P ^A underline + BS, ^K-N "Name file: fox") = 0 wipes; smoke gained
+test 8 (BS-in-prompt via the vt.py replay, 8/8); the four gates.
+LESSONS: (1) vt.py is blind to attributes - attribute regressions
+need the raw-SGR scan; (2) the io merge's byte-identical verdict was
+a false positive (same-corruption class as the unset-$TS spawn) -
+the hardened harness now asserts two distinct binaries ran; (3) diff
+a conversion against the actual pre-conversion binary, never against
+a hypothesis about it (the stale-reference lesson, round two).

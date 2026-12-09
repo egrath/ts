@@ -309,7 +309,7 @@ extern void out_char (char a);
 extern void stat_print (int col, char *st1, char *st2, char *st3);
 extern void status (int col, char *st1, char *st2, char *st3);
 extern void status_line (void);
-extern void prompt (int col, char *st1, ...);
+extern int prompt (int col, char *st1, ...);
 extern void warning (char *strptr);
 extern int prompt_st (char *st1, char *st2, char *inputst, int inlen);
 extern int prompt_key (char *strptr);

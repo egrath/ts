@@ -1,8 +1,9 @@
 #!/bin/sh
 #
 # TextStar smoke tests. Usage: sh tests/smoke.sh [path-to-ts-binary]
-# Requires: expect, xxd. Each test drives the editor through a pty
-# and compares saved files byte for byte.
+# Requires: expect, xxd, python3 (test 8 replays through tests/vt.py).
+# Each test drives the editor through a pty and compares saved files
+# byte for byte (test 8 checks the screen - see its comment).
 
 TS=${1:-./build/ts}
 T=/tmp/ts_smoke.$$
@@ -138,6 +139,31 @@ TERM=xterm expect -c "
 [ "$(hex $T/7.txt)" = "616263" ] \
 	&& { echo "ok   - no implicit trailing newline"; PASS=$((PASS+1)); } \
 	|| { echo "FAIL - no implicit trailing newline"; FAIL=$((FAIL+1)); }
+
+# 8: backspace inside a prompt must erase the echo, not the prompt
+#    (io-conversion regression: the BS cleared from a column inside
+#    the prompt text - "enter a space, press BS, prompt is gone").
+#    The screen is the only witness (the input buffer was always
+#    right), so the log ends MID-PROMPT (kill -9 - no handler, no
+#    crash-save bytes) and vt.py replays that screen.
+TERM=xterm expect -c "
+	log_file $T/8.log
+	set timeout 15
+	spawn /bin/sh -c \"echo \$\$ > $T/8.pid; exec env TERM=xterm $TS $T/8.txt\"
+	sleep 1
+	send \"\\021F\"		;# ^Q F  find
+	sleep 1
+	send \"t\"
+	send \"\\177\"		;# BS  must erase the t, keep the prompt
+	sleep 1
+	send \"x\"		;# echo must land after the intact prompt
+	sleep 1
+	exec kill -9 [exec cat $T/8.pid]
+	expect { eof {} timeout {} }
+" > /dev/null 2>&1
+python3 tests/vt.py "$T/8.log" 2>/dev/null | grep -q "Find text: x" \
+	&& { echo "ok   - BS in prompt keeps the prompt"; PASS=$((PASS+1)); } \
+	|| { echo "FAIL - BS in prompt keeps the prompt"; FAIL=$((FAIL+1)); }
 
 rm -rf "$T"
 echo "smoke tests: $PASS passed, $FAIL failed"

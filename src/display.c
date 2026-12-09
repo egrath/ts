@@ -391,14 +391,15 @@ void status_line (void)
 	}
 }
 /* #######################################################################
- * void prompt (int col, char *st1, ...)
+ * int prompt (int col, char *st1, ...)
  * purpose:
  *     Show a prompt on the prompt line (the same row the edit window
  *     overlaps): copy the edit-window background under it, print the
  *     formatted text in PROMPTATTR and tell curses to repaint the edit
  *     window on the next refresh so the prompt is only an overlay.
  * returns:
- *     Nothing.
+ *     The 0-based column just past the prompt text - where an input
+ *     echo may begin (prompt_st tracks its echo cursor from this).
  * parameters:
  *     int col: 0-based column for the prompt.
  *     char *st1: printf-style format string.
@@ -408,7 +409,7 @@ void status_line (void)
  *     arguments. The formatting goes through vsprintf into a local
  *     buffer - keep the format bounded.
  * ####################################################################### */
-void prompt (int col, char *st1, ...)
+int prompt (int col, char *st1, ...)
 {
 	va_list	args;
 	char	pbuf[256];
@@ -424,6 +425,7 @@ void prompt (int col, char *st1, ...)
 	ts_clrtoeol (TS_WIN_PROMPT);
 	ts_refresh (TS_WIN_PROMPT);
 	ts_touch (TS_WIN_EDIT);		/* Tell curses to redraw on next flush */
+	return (col + (int) strlen (pbuf));
 }
 /* #######################################################################
  * void warning (char *strptr)
@@ -466,7 +468,7 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 	int		scresult;
 	int		abortflag;
 	int		keyin;
-	int		pcol;			/* The echo's cursor column (portable) */
+	int		pcol;			/* The echo's ABSOLUTE cursor column */
 	char	editing;
 
 	ts_attr_set (TS_WIN_STATUS, TS_ATTR_BOLD);
@@ -474,10 +476,9 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 	stat_print (TS_COLS - 12, "^U to abort", NULL, NULL);
 	ts_attr_set (TS_WIN_STATUS, TS_ATTR_NORMAL);
 
-	prompt (0, st1, st2, NULL, NULL);			/* Prompt user */
-	pcol = 0;					/* The echo starts at the column
-						 * after the prompt - prompt() left
-						 * the cursor there */
+	pcol = prompt (0, st1, st2, NULL, NULL);	/* Prompt user; the echo
+							 * starts just past it */
+	ts_attr_set (TS_WIN_PROMPT, TS_ATTR_NORMAL);	/* Don't hilite user text */
 	editing   = 1;
 	scresult  = 0;
 	abortflag = 0;
