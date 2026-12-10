@@ -55,9 +55,11 @@ gcccheck :
 
 # VMS backend syntax gate: compiles the OpenVMS backend on this
 # machine against DEC-shaped stub headers (tests/vms-stubs) - types,
-# signatures and the house warning gate only. The runtime truth is
+# signatures and the house warning gate only - and the CORE sources
+# with -DVMS (their VMS paths: no UNIX/DOS blocks, the feature-
+# guarded signals, the VMS crash-save names). The runtime truth is
 # the maintainer's OpenVMS hardware pass. The VMS routine names
-# contain '$' (the VAX C idiom), so the dollar warning is suppressed
+# contain '$' (the VMS C idiom), so the dollar warning is suppressed
 # for clang by name; gcc-16 has no individual switch (the warning is
 # part of -Wpedantic) and this file's gcc-16 line drops -Wpedantic -
 # the only thing it can find here is the mandatory '$' naming.
@@ -65,6 +67,9 @@ gcccheck :
 vmscheck :
 	cc -c ${CFLAGS} -Wno-dollar-in-identifier-extension -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
 	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
+	for f in command data display edit ts help macro search blocks files; do \
+		gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS ${SRCDIR}/$$f.c -o /dev/null || exit 1; \
+	done
 
 
 ${TARGET}	: ${OBJS}

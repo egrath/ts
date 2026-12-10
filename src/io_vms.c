@@ -5,7 +5,8 @@
  *     surface declared in ts.h on DEC's Screen Management facility
  *     (SMG$), the native terminal layer of OpenVMS: cell-diff updates
  *     built for VT terminals on serial lines, escape-sequence and
- *     keypad decoding included. Target: OpenVMS 5.5 on VAX (VAX C).
+ *     keypad decoding included. Target: OpenVMS 5.5 on VAX, built
+ *     with DEC C (Compaq C) 6.4.
  * notes:
  *     WINDOWS ARE SMG VIRTUAL DISPLAYS: one each for the status
  *     line, the tab ruler and the edit window, pasted at the same
@@ -34,17 +35,21 @@
  *     names may not exist in VMS 5.5 headers carry #ifndef fallback
  *     defines like the ULTRIX key codes do in io_curses.c.
  *
- *     BUILD (VAX C, OpenVMS 5.5 - the maintainer builds manually):
- *         $ CC IO_VMS
- *         $ LINK TS,IO_VMS,...
- *     SMG lives in the system shareable image; the RTL finds it
- *     through IMAGELIB - no link option file is needed.
+ *     BUILD (DEC C 6.4, OpenVMS 5.5 - the maintainer builds
+ *     manually): $ CC IO_VMS and the core sources, then LINK the
+ *     objects per your DEC C setup (the C RTL) - SMG lives in the
+ *     system shareable image, found through IMAGELIB; no option
+ *     file is needed. The included headers (descrip.h, smgdef.h,
+ *     smgtrm.h) ship with DEC C; if SMGTRM.H is not on this
+ *     install, the SMG$K_TRM_* codes live in another DECC header
+ *     (DIR SYS$INCLUDE:SMG*).
  *
  *     HARDWARE-PASS CHECKLIST (what cannot be verified off the VAX):
- *     - the exact SMG$K_TRM_* names/values in VMS 5.5's SMGTRM.H and
- *       the promise that terminator codes never overlap 0x00-0xFF
- *       (the_key() maps by name; a collision would shadow the
- *       WordStar control keys),
+ *     - the exact SMG$K_TRM_* names/values in VMS 5.5's headers
+ *       (SMGTRM.H or SMGDEF.H - whichever carries them on this
+ *       install) and the promise that terminator codes never overlap
+ *       0x00-0xFF (the_key() maps by name; a collision would shadow
+ *       the WordStar control keys),
  *     - SMG$PUT_CHARS' rendition-set argument (BOLD/REVERSE/
  *       UNDERLINE) - if the argument is ignored on this vintage,
  *       attributes go missing silently; the fallback would map bold
@@ -62,14 +67,17 @@
 #include <smgdef.h>
 #include <smgtrm.h>
 
-/* VAX C ships no prototypes for the SMG routines (DEC C's later
- * <smg$routines.h> would supersede these). The declarations match
- * the DEC signatures for the calls this backend makes: by-reference
- * longword arguments are pointers, and a literal 0 argument means
- * "omitted" per the VMS calling convention (the trailing optional
- * arguments of the full DEC signatures are simply not passed). If
- * the target does provide RTL prototypes, define
- * VMS_SMG_ROUTINES_DECLARED and this block disappears. */
+/* VAX C ships no prototypes for the SMG routines, and DEC C's
+ * <smg$routines.h> prototypes the FULL optional-argument lists -
+ * against which a call with fewer arguments is a compile error, and
+ * the exact arity of each routine is a hardware-pass item. So this
+ * file ships its own prototypes for the calls it makes: by-reference
+ * longword arguments are pointers (int and unsigned long are the
+ * same 32-bit longword on the VAX), and a literal 0 argument means
+ * "omitted" per the VMS calling convention. If a later round wants
+ * the DEC headers instead, define VMS_SMG_ROUTINES_DECLARED, include
+ * <smg$routines.h>, and extend the calls with 0s for the omitted
+ * optional arguments. */
 #ifndef VMS_SMG_ROUTINES_DECLARED
 extern int smg$create_pasteboard (int *, int *, int *);
 extern int smg$create_virtual_display (int *, int *, int *,

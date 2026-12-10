@@ -435,7 +435,11 @@ int main (int argc, char *argv[])
 	}
 	/* rt_marg stays 0 (no margin) unless -sn was given */
 
-	/* Trap signals to our exit routine that preserves user text */
+	/* Trap signals to our exit routine that preserves user text.
+	 * SIGTERM/SIGSEGV/SIGILL are feature-guarded: they exist on
+	 * every UNIX and DOS compiler, but DEC C's signal.h on VMS
+	 * may carry a smaller set (the same pattern as the KEY_RESIZE
+	 * capability check). */
 	signal (SIGINT,  ts_abort);
 #ifdef UNIX
 	signal (SIGHUP,  ts_abort);
@@ -443,9 +447,15 @@ int main (int argc, char *argv[])
 	signal (SIGSYS,  ts_abort);
 	signal (SIGBUS,  ts_abort);
 #endif
+#ifdef SIGTERM
 	signal (SIGTERM, ts_abort);
+#endif
+#ifdef SIGSEGV
 	signal (SIGSEGV, ts_abort);
+#endif
+#ifdef SIGILL
 	signal (SIGILL,  ts_abort);
+#endif
 
 	bufptr = NULL;			/* do_alloc() frees the old buffer first */
 					/* (free (NULL) is legal - a no-op)     */
@@ -474,10 +484,11 @@ int main (int argc, char *argv[])
  * purpose:
  *     The signal handler that tries to preserve the user's work when
  *     the editor dies: leave curses, pick a save directory ($HOME on
- *     UNIX, $TEMP/$TMP on DOS), build an unused "TSsaved.<pid>[.n]"
- *     name, sanity-check the gap pointers, save the whole text via
- *     save_fname() and report what happened. Fatal signals then re-
- *     raise themselves for a core image.
+ *     UNIX, $TEMP/$TMP on DOS, the current directory on VMS), build
+ *     an unused "TSsaved.<pid>[.n]" name ("TSsaved.<pid>_<n>" on VMS
+ *     - ODS2 names carry one dot), sanity-check the gap pointers,
+ *     save the whole text via save_fname() and report what happened.
+ *     Fatal signals then re-raise themselves for a core image.
  * returns:
  *     Does not return (exit(1)).
  * parameters:
@@ -522,18 +533,33 @@ void ts_abort (int sig)
 		homeptr = ".";		/* current directory */
 	}
 #endif
+#ifdef VMS
+	homeptr = "";		/* The current directory: VMS file
+				 * names carry no separator before
+				 * the file itself. */
+#endif
 
 	/* Build a unique filename that is not in use (replaces tempnam()) */
 	for (n = 0; n < 1000; n++)
 	{
 		if (n == 0)
 		{
+#ifdef VMS
+			sprintf (savname, "%sTSsaved.%ld", homeptr,
+				(long) getpid ());
+#else
 			sprintf (savname, "%s/TSsaved.%ld", homeptr, (long) getpid ());
+#endif
 		}
 		else
 		{
+#ifdef VMS
+			sprintf (savname, "%sTSsaved.%ld_%d", homeptr,
+				(long) getpid (), n);
+#else
 			sprintf (savname, "%s/TSsaved.%ld.%d", homeptr,
 				(long) getpid (), n);
+#endif
 		}
 		if ((probe = fopen (savname, "rb")) == (FILE *) NULL)
 		{
@@ -564,15 +590,21 @@ void ts_abort (int sig)
 	case SIGINT:
 		fprintf (stderr, "Interrupt");
 		break;
+#ifdef SIGTERM
 	case SIGTERM:
 		fprintf (stderr, "Terminate");
 		break;
+#endif
+#ifdef SIGSEGV
 	case SIGSEGV:
 		fprintf (stderr, "Segment violation");
 		break;
+#endif
+#ifdef SIGILL
 	case SIGILL:
 		fprintf (stderr, "Illegal instruction");
 		break;
+#endif
 	}
 	fprintf (stderr, " signal received, attempting to save your work...");
 
