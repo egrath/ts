@@ -253,6 +253,27 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — vmsprobe.c redesigned (the maintainer's report: the
+  collected end-of-run report was counterintuitive) - and it caught
+  a real probe bug: the raw-mode IO$_SETMODE step was MISSING from
+  the probe entirely (t4/t5 printed zeros), so the sweep ran against
+  the unconfigured terminal and its first Ctrl press failed the read
+  with 0000003C (the driver's control-character interpretation
+  surfacing as the read's status - decodable via
+  F$MESSAGE(%X0000003C)). THE NEW FLOW, display-first: the terminal
+  phase prints each status immediately via printf (SMG does not own
+  the screen yet), the SMG ladder reports every step ON the display
+  as it completes (each line flushed with the END/BEGIN update pair
+  - nothing waits for a later event), and the control-key sweep
+  echoes every pressed key's code on the display the moment it is
+  read (compact, six codes per row), ESC ending the sweep. The
+  pre-sweep set_cursor targets the sweep's first code slot; the
+  durable printf summary after the terminal restoration stays as the
+  pasteable record. The probe's probe_line/probe_flush helpers
+  centralize the put+flush. io_vms.c unchanged this round - the
+  backend already applies the raw mode in ts_term_init; the probe
+  simply had not.
+
 - 2026-12-11 — The CLI control-character calls corrected (the
   maintainer's third work order, after io_vms.c/vmsprobe.c failed to
   compile on the target: libdef.h exists there but does NOT define
