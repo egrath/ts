@@ -303,6 +303,15 @@ static void prompt_session (int w);
  *     another window retries). Keyboard reads do not touch the
  *     session - the prompt stays visible while its line is being
  *     answered.
+ *
+ *     THE PASTE AND THE UNPASTE RUN OUTSIDE THE UPDATE BATCH
+ *     (batch_end first, batch_begin after): they are STRUCTURAL
+ *     pasteboard changes, and OpenVMS 5.5's SMG must see them
+ *     unbatched - the first overlay attempt performed them inside
+ *     the permanent rendering batch and the overlay never came down
+ *     (the typed text stayed hidden behind it). batch_end before a
+ *     transition outputs the pending cell diffs; batch_begin after
+ *     re-defers the rendering.
  * ####################################################################### */
 static void prompt_session (int w)
 {
@@ -316,22 +325,26 @@ static void prompt_session (int w)
 		{
 			pr = (unsigned long) (helplines + 3);	/* SMG counts from 1 */
 			pc = 1;
+			batch_end ();
 			status = smg$paste_virtual_display (&dsp[TS_WIN_PROMPT],
 				&pbid, &pr, &pc);
 			if (status & 1)
 			{
 				prompt_pasted = 1;
 			}
+			batch_begin ();
 		}
 		return;
 	}
 	if (prompt_pasted)
 	{
+		batch_end ();
 		status = smg$unpaste_virtual_display (&dsp[TS_WIN_PROMPT]);
 		if (status & 1)
 		{
 			prompt_pasted = 0;
 		}
+		batch_begin ();
 	}
 }
 /* #######################################################################

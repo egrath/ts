@@ -253,6 +253,28 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The overlay diagnosis round: TS's stuck prompt is the
+  overlay never coming down (the typed text hides behind it - the
+  edit-row repaint writes into the edit display, covered by the
+  still-pasted prompt overlay). The prime suspect: the session
+  transitions (paste/unpaste) execute INSIDE the permanent update
+  batch, and 5.5's SMG may not apply structural pasteboard changes
+  while a batch is open - prompt_session's retry-on-failure then
+  makes the stuck overlay permanent. THE INSTRUMENT: vmsprobe.c
+  gained the overlay test - display A (the edit-text stand-in, 8
+  rows of instructions), the 1-row display B pasted/unpasted over
+  A's row 1 in SIX steps (paste in-batch / batch end / unpaste
+  in-batch / batch end / paste unbatched / unpaste unbatched), each
+  step pausing for a keystroke so the screen can be inspected, all
+  condition values reported at the end. THE BACKEND CANDIDATE FIX
+  landed in the same round: prompt_session's paste/unpaste now run
+  OUTSIDE the update batch (batch_end before the structural call,
+  batch_begin after - the same pattern as the keyboard read); if the
+  in-batch theory is wrong the wrapper is harmless. The maintainer's
+  probe run decides the branch; the 1-row-shadow fallback (the
+  backend rewrites the covered row from a private copy) remains the
+  documented plan B.
+
 - 2026-12-11 — The prompt-overlay fix (the maintainer's report: the
   ^O-R prompt line remained on screen after the margin was set - the
   first edit row showed the prompt instead of the text). THE ROOT

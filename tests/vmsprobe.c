@@ -1,17 +1,18 @@
 /* #######################################################################
  * vmsprobe.c - TextStar's VMS instrument: terminal configuration
- * with read-back verification, a minimal SMG ladder, and a
- * control-key sweep - reported AS IT HAPPENS.
+ * with read-back verification, a minimal SMG ladder, an overlay
+ * test, and a control-key sweep - reported AS IT HAPPENS.
  * purpose:
  *     Verify the environment TextStar's backend depends on, with
  *     nothing of TextStar in between. The terminal is configured for
  *     raw control-character input automatically (the programmatic
  *     equivalent of SET TERMINAL/PASTHRU/NOTTSYNC and SET
  *     NOCONTROL=(T,Y)), every configuration step is verified by
- *     reading the characteristics back, and the control-key sweep
- *     echoes every pressed key's code the moment it is read. The
- *     final summary is printed again after the terminal has been
- *     restored.
+ *     reading the characteristics back, the overlay sequence
+ *     (paste/unpaste, batched and unbatched) is exercised with the
+ *     screen visible, and the control-key sweep echoes every pressed
+ *     key's code the moment it is read. The final summary is printed
+ *     again after the terminal has been restored.
  * notes:
  *     The routines are UNPROTOTYPED on purpose - no DEC header name
  *     is gambled on - and each call passes exactly the documented
@@ -61,9 +62,12 @@ extern int smg$create_pasteboard ();
 extern int smg$create_virtual_keyboard ();
 extern int smg$create_virtual_display ();
 extern int smg$paste_virtual_display ();
+extern int smg$unpaste_virtual_display ();
 extern int smg$put_chars ();
 extern int smg$set_cursor_abs ();
 extern int smg$read_keystroke ();
+extern int smg$begin_pasteboard_update ();
+extern int smg$end_pasteboard_update ();
 extern int smg$delete_virtual_display ();
 extern int smg$delete_pasteboard ();
 extern int smg$delete_virtual_keyboard ();
@@ -242,10 +246,23 @@ int main (void)
 	unsigned long	row;
 	unsigned long	col;
 	unsigned long	status;
+	unsigned long	mask;
+	unsigned long	ilist[4];
+	unsigned long	ov_a;
+	unsigned long	ov_b;
+	unsigned long	ov_rows;
+	unsigned long	one;
+	unsigned long	ov_c1;
+	unsigned long	ov_b1;
+	unsigned long	ov_p1;
+	unsigned long	ov_e1;
+	unsigned long	ov_b2;
+	unsigned long	ov_u1;
+	unsigned long	ov_e2;
+	unsigned long	ov_p2;
+	unsigned long	ov_u2;
 	unsigned short	tt_chan;
 	unsigned short	term;
-	unsigned long	ilist[4];
-	unsigned long	mask;
 	char		devnam[64];
 	unsigned short	devlen;
 	char		line[96];
@@ -267,9 +284,11 @@ int main (void)
 	cols = 0;
 	row = 1;
 	col = 1;
-	term = 0;
+	status = 0;
 	tt_chan = 0;
+	term = 0;
 	devlen = 0;
+	mask = 0;
 	chan_ok = 0;
 	tt_saved_ok = 0;
 	tt_modified = 0;
@@ -281,6 +300,11 @@ int main (void)
 	rest_ok = 0;
 	s1 = s2 = s3 = s4 = s8 = s9 = s10 = 0;
 	w3 = 0;
+	ov_a = 0;
+	ov_b = 0;
+	ov_c1 = 0;
+	ov_b1 = ov_p1 = ov_e1 = 0;
+	ov_b2 = ov_u1 = ov_e2 = ov_p2 = ov_u2 = 0;
 	t1 = t2 = t3 = t4 = t5 = t5iosb = t6 = t7 = t8 = t9 = t10 = 0;
 	for (i = 0; i < 6; i++)
 	{
@@ -292,7 +316,6 @@ int main (void)
 		keys[i] = 0;
 		keycond[i] = 0;
 	}
-	devnam[0] = '\0';
 
 	/* Step 1: assign the interactive terminal. */
 	t1 = sys$assign (&ttdev, &tt_chan, 0, 0);
@@ -423,6 +446,86 @@ int main (void)
 		probe_line (&dsp, 11, 1, line);
 		tt_state (line, "chk C after kbd  ", tt_cur);
 		probe_line (&dsp, 12, 1, line);
+	}
+
+	/* The overlay test: the SMG equivalent of the prompt overlay, with
+	 * the update batch as the variable. Display A stands in for the
+	 * edit display, the 1-row display B for the prompt overlay; every
+	 * transition pauses for a keystroke so the screen can be
+	 * inspected, and every condition value is reported at the end.
+	 * The steps: (1) B pastes INSIDE a batch, (2) the batch ends,
+	 * (3) B unpastes INSIDE a batch, (4) the batch ends, (5) B pastes
+	 * UNBATCHED, (6) B unpastes UNBATCHED - row 1 of A is watched
+	 * throughout. */
+	if ((s1 & 1) && kbd_ok)
+	{
+		ov_a = 0;
+		ov_b = 0;
+		ov_c1 = 0;
+		ov_rows = 8;
+		one = 1;
+		if (smg$create_virtual_display (&ov_rows, &cols, &ov_a) & 1)
+		{
+			row = 1;
+			col = 1;
+			if (smg$paste_virtual_display (&ov_a, &pb, &row, &col) & 1)
+			{
+				probe_line (&ov_a, 1, 1, "A: the edit-text stand-in");
+				probe_line (&ov_a, 2, 1, "B (1 row) covers this row through the steps");
+				probe_line (&ov_a, 3, 1, "1: B pastes INSIDE a batch - watch row 1, key");
+				probe_line (&ov_a, 4, 1, "2: the batch ends - watch row 1, key");
+				probe_line (&ov_a, 5, 1, "3: B unpastes INSIDE a batch - watch row 1, key");
+				probe_line (&ov_a, 6, 1, "4: the batch ends - watch row 1, key");
+				probe_line (&ov_a, 7, 1, "5: B pastes UNBATCHED - watch row 1, key");
+				probe_line (&ov_a, 8, 1, "6: B unpastes UNBATCHED - watch row 1, key");
+				ov_b1 = smg$begin_pasteboard_update (&pb);
+				one = 1;
+				ov_c1 = smg$create_virtual_display (&one, &cols, &ov_b);
+				row = 1;
+				col = 1;
+				if (ov_c1 & 1)
+				{
+					ov_p1 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+				}
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+				ov_e1 = smg$end_pasteboard_update (&pb);
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+				ov_b2 = smg$begin_pasteboard_update (&pb);
+				ov_u1 = smg$unpaste_virtual_display (&ov_b);
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+				ov_e2 = smg$end_pasteboard_update (&pb);
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+				row = 1;
+				col = 1;
+				ov_p2 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+				ov_u2 = smg$unpaste_virtual_display (&ov_b);
+				term = 0;
+				smg$read_keystroke (&kbd, &term);
+			}
+			if (ov_b != 0)
+			{
+				smg$delete_virtual_display (&ov_b);
+				ov_b = 0;
+			}
+			smg$delete_virtual_display (&ov_a);
+			ov_a = 0;
+			printf ("overlay test (B pasted/unpasted over A):\n");
+			printf ("  1 create B           = %08X\n", (unsigned int) ov_c1);
+			printf ("  2 begin batch        = %08X\n", (unsigned int) ov_b1);
+			printf ("  3 paste B in-batch   = %08X\n", (unsigned int) ov_p1);
+			printf ("  4 end batch          = %08X\n", (unsigned int) ov_e1);
+			printf ("  5 begin batch        = %08X\n", (unsigned int) ov_b2);
+			printf ("  6 unpaste B in-batch = %08X\n", (unsigned int) ov_u1);
+			printf ("  7 end batch          = %08X\n", (unsigned int) ov_e2);
+			printf ("  8 paste B unbatched  = %08X\n", (unsigned int) ov_p2);
+			printf ("  9 unpaste B          = %08X\n", (unsigned int) ov_u2);
+		}
 	}
 
 	/* Steps 6-9: sense the CURRENT (post-SMG) characteristics, modify
