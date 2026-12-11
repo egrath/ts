@@ -633,15 +633,23 @@ int main (void)
 		printf (" 20  end (the flush)  = %08X\n", (unsigned int) e6);
 	}
 
-	/* The TS-replica ladder: the backend's EXACT display set and
-	 * session sequence - the status, ruler and edit displays pasted,
-	 * the 1-row prompt display created UNPASTED (long-lived, the
-	 * suspect pattern), the edit text painted, and the prompt session
-	 * driven exactly as the backend drives it: the overlay pasted at
-	 * the edit display's first row, the prompt text, the echo write,
-	 * the session end (the overlay deleted), the second session.
-	 * Every phase pauses for a keystroke; the condition values of the
-	 * paste and the delete are reported at the end. */
+	/* The TS-replica (fixed): the backend's EXACT display set and
+	 * session sequence - and the honest record of the first
+	 * version's bug: it NEVER CREATED the prompt display. The
+	 * "long-lived unpasted display" existed only in its comment;
+	 * both sessions pasted DISPLAY ID 0, the reported 0012821C
+	 * values were the id-0 paste/delete errors (identical for both
+	 * calls, both sessions), and the screen rightly never changed -
+	 * the apparent reproduction of the TS bug was the probe's own
+	 * artifact. The TS display configuration has NEVER been tested
+	 * outside TextStar until this section. This version creates the
+	 * prompt display (the create's condition captured), re-creates
+	 * it for the second session (the backend's pattern), and
+	 * captures every condition in its own variable. The bisection
+	 * ladder follows, pre-armed for the case the replica fails:
+	 * ONE variable changed per section - B1 the paste position,
+	 * B2 the display's lifetime, B3 the display count, B4 the
+	 * overlapped display's size. */
 	if (s1 & 1)
 	{
 		unsigned long	rp_status;
@@ -649,75 +657,339 @@ int main (void)
 		unsigned long	rp_edit;
 		unsigned long	rp_prompt;
 		unsigned long	rp_rows;
-		unsigned long	rp_paste;
-		unsigned long	rp_del;
+		unsigned long	rp_c_status;
+		unsigned long	rp_c_ruler;
+		unsigned long	rp_c_edit;
+		unsigned long	rp_c_prompt;
+		unsigned long	rp_paste1;
+		unsigned long	rp_del1;
+		unsigned long	rp_c2_prompt;
+		unsigned long	rp_paste2;
+		unsigned long	rp_del2;
+		unsigned long	b1_paste;
+		unsigned long	b2_paste;
+		unsigned long	b3_paste;
+		unsigned long	b4_paste;
+		unsigned long	bs_edit;
+		unsigned long	bs_prompt;
+		unsigned long	bs_rows;
 
 		rp_status = 0;
 		rp_ruler = 0;
 		rp_edit = 0;
 		rp_prompt = 0;
 		rp_rows = 21;
-		rp_paste = 0;
-		rp_del = 0;
-		smg$create_virtual_display (&one, &cols, &rp_status);
+		rp_c_status = 0;
+		rp_c_ruler = 0;
+		rp_c_edit = 0;
+		rp_c_prompt = 0;
+		rp_paste1 = 0;
+		rp_del1 = 0;
+		rp_c2_prompt = 0;
+		rp_paste2 = 0;
+		rp_del2 = 0;
+		b1_paste = 0;
+		b2_paste = 0;
+		b3_paste = 0;
+		b4_paste = 0;
+		bs_edit = 0;
+		bs_prompt = 0;
+		bs_rows = 21;
+		one = 1;
+		rp_c_status = smg$create_virtual_display (&one, &cols, &rp_status);
 		row = 1;
 		col = 1;
 		smg$paste_virtual_display (&rp_status, &pb, &row, &col);
-		smg$create_virtual_display (&one, &cols, &rp_ruler);
+		rp_c_ruler = smg$create_virtual_display (&one, &cols, &rp_ruler);
 		row = 2;
 		col = 1;
 		smg$paste_virtual_display (&rp_ruler, &pb, &row, &col);
-		smg$create_virtual_display (&rp_rows, &cols, &rp_edit);
+		rp_c_edit = smg$create_virtual_display (&rp_rows, &cols, &rp_edit);
 		row = 3;
 		col = 1;
 		smg$paste_virtual_display (&rp_edit, &pb, &row, &col);
+		rp_c_prompt = smg$create_virtual_display (&one, &cols, &rp_prompt);
 		probe_line (&rp_edit, 1, 1, "EDIT: THE TEXT IS HERE");
-		probe_line (&rp_edit, 2, 1, "the TS-replica: the prompt display is long-lived UNPASTED");
-		probe_line (&rp_edit, 3, 1, "1: the prompt session (the paste at row 3) - key");
-		probe_line (&rp_edit, 4, 1, "2: the echo write - key");
-		probe_line (&rp_edit, 5, 1, "3: the session end (the overlay deleted) - key");
-		probe_line (&rp_edit, 6, 1, "4: the second session - key");
-		probe_line (&rp_edit, 7, 1, "press a key after each step; watch row 3");
+		probe_line (&rp_edit, 2, 1, "1: the prompt session (the paste at row 3) - key");
+		probe_line (&rp_edit, 3, 1, "2: the echo write - key");
+		probe_line (&rp_edit, 4, 1, "3: the session end (the delete) - key");
+		probe_line (&rp_edit, 5, 1, "4: the second session (the re-create) - key");
+		probe_line (&rp_edit, 6, 1, "press a key after each step; watch row 3");
 
-		/* the prompt session: the overlay pasted at the edit display's
-		 * first row, the prompt text written onto it. */
+		/* the first prompt session. */
 		row = 3;
 		col = 1;
-		rp_paste = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
+		rp_paste1 = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
 		probe_line (&rp_prompt, 1, 1, "PROMPT: Right margin [0]: ");
 		term = 0;
 		smg$read_keystroke (&kbd, &term);
-
-		/* the echo write. */
 		probe_line (&rp_prompt, 1, 26, "50");
 		term = 0;
 		smg$read_keystroke (&kbd, &term);
-
-		/* the session end: the overlay deleted - the reveal. */
-		rp_del = smg$delete_virtual_display (&rp_prompt);
+		rp_del1 = smg$delete_virtual_display (&rp_prompt);
 		rp_prompt = 0;
 		term = 0;
 		smg$read_keystroke (&kbd, &term);
 
-		/* the second session. */
+		/* the second session: the display RE-CREATED first (the
+		 * backend's pattern - the first version pasted id 0). */
+		rp_c2_prompt = smg$create_virtual_display (&one, &cols, &rp_prompt);
 		row = 3;
 		col = 1;
-		rp_paste = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
+		rp_paste2 = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
 		probe_line (&rp_prompt, 1, 1, "PROMPT: (the second session) ");
 		term = 0;
 		smg$read_keystroke (&kbd, &term);
-		rp_del = smg$delete_virtual_display (&rp_prompt);
+		rp_del2 = smg$delete_virtual_display (&rp_prompt);
 		rp_prompt = 0;
 		term = 0;
 		smg$read_keystroke (&kbd, &term);
-
+		/* B1: the paste POSITION - the replica's display set still
+		 * up, the prompt created fresh and pasted at (1,1), over
+		 * the status display (the known-good position of every
+		 * working test). If it appears, pastes work within this
+		 * display set and the geometry is the variable (B2 then
+		 * separates the position from the lifetime); if not, the
+		 * display set itself is the problem (B3/B4 discriminate). */
+		smg$create_virtual_display (&one, &cols, &bs_prompt);
+		row = 1;
+		col = 1;
+		b1_paste = smg$paste_virtual_display (&bs_prompt, &pb, &row, &col);
+		probe_line (&bs_prompt, 1, 1, "B1 PROMPT AT (1,1)");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_prompt);
+		bs_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
 		smg$delete_virtual_display (&rp_edit);
 		smg$delete_virtual_display (&rp_ruler);
 		smg$delete_virtual_display (&rp_status);
-		printf ("TS-replica:\n");
-		printf ("  the overlay paste   = %08X\n", (unsigned int) rp_paste);
-		printf ("  the overlay delete  = %08X\n", (unsigned int) rp_del);
-		printf ("  the observations: row 3 at each pause\n");
+
+		/* B2: the display's LIFETIME - the edit display back at
+		 * (3,1), the prompt created FRESH immediately before the
+		 * paste (the per-session pattern). If it appears, the
+		 * long-lived unpasted display is the variable. */
+		smg$create_virtual_display (&bs_rows, &cols, &bs_edit);
+		row = 3;
+		col = 1;
+		smg$paste_virtual_display (&bs_edit, &pb, &row, &col);
+		probe_line (&bs_edit, 1, 1, "B2: the prompt is created FRESH - watch row 3, key");
+		smg$create_virtual_display (&one, &cols, &bs_prompt);
+		row = 3;
+		col = 1;
+		b2_paste = smg$paste_virtual_display (&bs_prompt, &pb, &row, &col);
+		probe_line (&bs_prompt, 1, 1, "B2 PROMPT (FRESH CREATE)");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_prompt);
+		bs_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_edit);
+		bs_edit = 0;
+
+		/* B3: the display COUNT - the edit display alone (no
+		 * status/ruler above), the prompt created LONG-LIVED (early,
+		 * pasted late). If it appears, the status/ruler displays are
+		 * the variable; if not, the lifetime remains suspect (B2
+		 * decides). */
+		smg$create_virtual_display (&bs_rows, &cols, &bs_edit);
+		smg$create_virtual_display (&one, &cols, &bs_prompt);
+		row = 3;
+		col = 1;
+		smg$paste_virtual_display (&bs_edit, &pb, &row, &col);
+		probe_line (&bs_edit, 1, 1, "B3: no status/ruler, LONG-LIVED prompt - watch row 3, key");
+		row = 3;
+		col = 1;
+		b3_paste = smg$paste_virtual_display (&bs_prompt, &pb, &row, &col);
+		probe_line (&bs_prompt, 1, 1, "B3 PROMPT (LONG-LIVED)");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_prompt);
+		bs_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_edit);
+		bs_edit = 0;
+
+		/* B4: the overlapped display's SIZE - the edit shrunk to 8
+		 * rows (the working tests' size), the prompt long-lived,
+		 * pasted at (3,1). If it appears, the 21-row edit is the
+		 * variable. */
+		smg$create_virtual_display (&one, &cols, &bs_prompt);
+		bs_rows = 8;
+		smg$create_virtual_display (&bs_rows, &cols, &bs_edit);
+		row = 3;
+		col = 1;
+		smg$paste_virtual_display (&bs_edit, &pb, &row, &col);
+		probe_line (&bs_edit, 1, 1, "B4: 8-row edit, LONG-LIVED prompt - watch row 3, key");
+		row = 3;
+		col = 1;
+		b4_paste = smg$paste_virtual_display (&bs_prompt, &pb, &row, &col);
+		probe_line (&bs_prompt, 1, 1, "B4 PROMPT (8-ROW EDIT)");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_prompt);
+		bs_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$delete_virtual_display (&bs_edit);
+		bs_edit = 0;
+
+		printf ("TS-replica (every condition captured):\n");
+		printf ("  create status      = %08X\n", (unsigned int) rp_c_status);
+		printf ("  create ruler       = %08X\n", (unsigned int) rp_c_ruler);
+		printf ("  create edit        = %08X\n", (unsigned int) rp_c_edit);
+		printf ("  create prompt      = %08X\n", (unsigned int) rp_c_prompt);
+		printf ("  paste 1 (row 3)    = %08X\n", (unsigned int) rp_paste1);
+		printf ("  delete 1           = %08X\n", (unsigned int) rp_del1);
+		printf ("  re-create prompt   = %08X\n", (unsigned int) rp_c2_prompt);
+		printf ("  paste 2 (row 3)    = %08X\n", (unsigned int) rp_paste2);
+		printf ("  delete 2           = %08X\n", (unsigned int) rp_del2);
+		printf ("bisects:\n");
+		printf ("  B1 paste at (1,1)  = %08X\n", (unsigned int) b1_paste);
+		printf ("  B2 paste fresh      = %08X\n", (unsigned int) b2_paste);
+		printf ("  B3 paste long-lived = %08X\n", (unsigned int) b3_paste);
+		printf ("  B4 paste (8 rows)   = %08X\n", (unsigned int) b4_paste);
+		printf ("  the observations: the prompt text at each pause\n");
+	}
+
+	/* The batched replica: the SAME display set driven with TS's
+	 * literal batch dance - the update batch permanently open (it
+	 * opens BEFORE the displays are created, exactly as
+	 * ts_term_init does), the session's structural paste
+	 * sandwiched between batch_end and batch_begin (the backend's
+	 * outside-the-batch pattern), the text writes inside the
+	 * batch, and every observation flushed by the end+begin pair
+	 * before its pause. The status hint is written PENDING, so
+	 * the sandwich's batch_end reveals it at the same moment the
+	 * paste happens - prompt_st's exact order. If the unbatched
+	 * replica works but this fails, the batch dance is the
+	 * variable; if both work, the difference lives in TextStar's
+	 * runtime state, not in this sequence. */
+	if (s1 & 1)
+	{
+		unsigned long	br_status;
+		unsigned long	br_ruler;
+		unsigned long	br_edit;
+		unsigned long	br_prompt;
+		unsigned long	br_rows;
+		unsigned long	br_c_prompt;
+		unsigned long	br_paste1;
+		unsigned long	br_del1;
+		unsigned long	br_c2_prompt;
+		unsigned long	br_paste2;
+		unsigned long	br_del2;
+
+		br_status = 0;
+		br_ruler = 0;
+		br_edit = 0;
+		br_prompt = 0;
+		br_rows = 21;
+		br_c_prompt = 0;
+		br_paste1 = 0;
+		br_del1 = 0;
+		br_c2_prompt = 0;
+		br_paste2 = 0;
+		br_del2 = 0;
+		one = 1;
+		smg$begin_pasteboard_update (&pb);
+		smg$create_virtual_display (&one, &cols, &br_status);
+		row = 1;
+		col = 1;
+		smg$paste_virtual_display (&br_status, &pb, &row, &col);
+		smg$create_virtual_display (&one, &cols, &br_ruler);
+		row = 2;
+		col = 1;
+		smg$paste_virtual_display (&br_ruler, &pb, &row, &col);
+		smg$create_virtual_display (&br_rows, &cols, &br_edit);
+		row = 3;
+		col = 1;
+		smg$paste_virtual_display (&br_edit, &pb, &row, &col);
+		br_c_prompt = smg$create_virtual_display (&one, &cols,
+			&br_prompt);
+		probe_line (&br_edit, 1, 1, "BEDIT: THE TEXT IS HERE");
+		probe_line (&br_edit, 2, 1, "the batched replica: the exact TS flow - key per step");
+		probe_line (&br_edit, 3, 1, "1: the init flush - key");
+		probe_line (&br_edit, 4, 1, "2: the prompt session - THE PROMPT? - key");
+		probe_line (&br_edit, 5, 1, "3: the echo write - key");
+		probe_line (&br_edit, 6, 1, "4: the reveal - key");
+		smg$end_pasteboard_update (&pb);
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the prompt session: the backend's exact sandwich - the
+		 * pending hint flushed first (prompt_st's order), the
+		 * paste OUTSIDE the batch, the batch re-armed, the prompt
+		 * text written INSIDE it, the ts_refresh flush. */
+		probe_line (&br_status, 1, 1, "BSTATUS: the hint line");
+		smg$end_pasteboard_update (&pb);
+		row = 3;
+		col = 1;
+		br_paste1 = smg$paste_virtual_display (&br_prompt, &pb,
+			&row, &col);
+		smg$begin_pasteboard_update (&pb);
+		probe_line (&br_prompt, 1, 1, "BPROMPT: Right margin [0]: ");
+		smg$end_pasteboard_update (&pb);
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the echo write and the flush. */
+		probe_line (&br_prompt, 1, 30, "50");
+		smg$end_pasteboard_update (&pb);
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the session end: the delete outside the batch - the
+		 * reveal is the delete itself. */
+		smg$end_pasteboard_update (&pb);
+		br_del1 = smg$delete_virtual_display (&br_prompt);
+		br_prompt = 0;
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the second session: the display re-created INSIDE the
+		 * batch (the backend's the_create in the !have branch),
+		 * the paste outside it, the text, the flush. */
+		br_c2_prompt = smg$create_virtual_display (&one, &cols,
+			&br_prompt);
+		smg$end_pasteboard_update (&pb);
+		row = 3;
+		col = 1;
+		br_paste2 = smg$paste_virtual_display (&br_prompt, &pb,
+			&row, &col);
+		smg$begin_pasteboard_update (&pb);
+		probe_line (&br_prompt, 1, 1, "BPROMPT: (the second session) ");
+		smg$end_pasteboard_update (&pb);
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		smg$end_pasteboard_update (&pb);
+		br_del2 = smg$delete_virtual_display (&br_prompt);
+		br_prompt = 0;
+		smg$begin_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the teardown: the batch closed first, then the
+		 * displays. */
+		smg$end_pasteboard_update (&pb);
+		smg$delete_virtual_display (&br_edit);
+		smg$delete_virtual_display (&br_ruler);
+		smg$delete_virtual_display (&br_status);
+		printf ("batched replica (the exact TS flow):\n");
+		printf ("  create prompt      = %08X\n", (unsigned int) br_c_prompt);
+		printf ("  paste 1 (outside)  = %08X\n", (unsigned int) br_paste1);
+		printf ("  delete 1 (outside) = %08X\n", (unsigned int) br_del1);
+		printf ("  re-create prompt   = %08X\n", (unsigned int) br_c2_prompt);
+		printf ("  paste 2 (outside)  = %08X\n", (unsigned int) br_paste2);
+		printf ("  delete 2 (outside) = %08X\n", (unsigned int) br_del2);
+		printf ("  the observations: the prompt at pause 2, the reveal at pause 4\n");
 	}
 
 

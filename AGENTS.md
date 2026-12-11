@@ -253,6 +253,46 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — THE REPLICA CONFESSION: the "reproduction" was the
+  probe's own bug, not the TS configuration failing. The first
+  replica version NEVER CREATED the prompt display - the
+  "long-lived unpasted display" existed only in its comment; both
+  sessions pasted DISPLAY ID 0, so the reported 0012821C values
+  (identical for the paste and the delete, both sessions) were
+  simply the id-0 errors, and the screen rightly never changed.
+  The TS display configuration has therefore NEVER been tested
+  outside TextStar. THE FIXED REPLICA: the prompt display created
+  (its condition captured), re-created for the second session,
+  every condition in its own variable - the first genuine test of
+  the backend's display set and session. THE BATCHED REPLICA added
+  alongside: the same display set driven with TS's LITERAL batch
+  dance - the update batch opens before the creates (ts_term_init's
+  order), the session's structural paste sandwiched between
+  batch_end and batch_begin (the backend's outside-the-batch
+  pattern), the hint written PENDING so the sandwich's flush
+  reveals it at the paste moment (prompt_st's exact order), the
+  text writes inside the batch, every observation flushed before
+  its pause. THE PRE-ARMED BISECTS, kept from the plan: B1 the
+  paste position (the display set still up), B2 the prompt's
+  lifetime (fresh create), B3 the display count (no status/ruler),
+  B4 the overlapped display's size (8 rows). THE BACKEND AUDIT
+  (prompt_session/put_text/the_create/ts_term_init/ts_refresh/
+  ts_copy_bg, read end to end against the probe's proven
+  sequences) came up CLEAN: the geometry matches (the edit display
+  and the overlay both paste at 1-based row helplines+3), the
+  status hint lands BEFORE the session opens (no self-teardown),
+  ts_refresh is a real flush (batch_end+begin), the read path
+  would flush the prompt even without it, and ts_copy_bg/ts_touch
+  are no-ops - the ONE weakness: THE SESSION PASTE'S FAILURE IS
+  SILENT (prompt_pasted sets only on success; a failed paste
+  leaves the writes landing in an unpasted display, which is
+  exactly the TS symptom). THE DECISION TREE the run feeds: both
+  replicas work -> the silent paste failure in TS is the prime
+  suspect and the next round instruments or restructures it; the
+  unbatched replica fails -> the bisects name the variable; only
+  the batched replica fails -> the batch dance is the difference.
+  io_vms.c unchanged this round - the probes pick the fix.
+
 - 2026-12-11 — The TS-replica ladder added to vmsprobe.c (the
   maintainer's batched-ladder report: ALL SIX STEPS WORK on the
   target - the in-batch creation/paste/paint/delete/reveal and the
