@@ -260,6 +260,43 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — THE INPUT-LAYER INSTRUMENTS (the maintainer's sweep
+  verdict: 'e' SHOWN AS 0000 - a SUCCESSFUL read returning
+  terminator 0, not a broken sweep - and 'E' as 0045; plus their
+  console check: 'e' behaves properly in DCL and EDT/TPU, so the
+  console delivers the byte at the driver level). THE DIAGNOSIS
+  DIRECTION: the SMG manual documents the "unrecognized terminator"
+  condition - "if an unrecognized terminator is received, the value
+  is SMG$K_TRM_UNKNOWN" - the suspected identity of the 'e' result;
+  and the Ctrl+Z convention - "under certain conditions, a Ctrl/Z in
+  the input stream terminates the current read operation as well as
+  the next read operation" - the observed failed read. Both symptoms
+  are VMS input-layer semantics, not TextStar bugs; the remaining
+  unknowns are WHAT the console sends for 'e' below SMG (DCL tests
+  the driver's normal mode, never the backend's raw state) and
+  WHICH status the failed Ctrl+Z read returns. THREE INSTRUMENTS
+  landed in vmsprobe.c: (1) THE RAW-BYTE LADDER - before SMG comes
+  up, the backend's raw characteristics (PASTHRU on, TTSYNC off)
+  applied on the probe's own channel, then 16 one-byte IO$_READVBLK
+  reads with every byte and status printed as pressed - the layer
+  below SMG's keystroke parser, in the exact state DCL never tests;
+  (2) THE TOLERANT SWEEP - a failed read is RECORDED (its status
+  painted at the slot, reported in the summary) and the sweep
+  continues, count-bounded: the failed read is itself a finding and
+  its status value is the read-path fix's datum; (3) TRM_REPORT -
+  the probe now includes smgdef.h (io_vms.c's own header, proven on
+  target) and prints the target's REAL SMG$K_TRM_ values (UNKNOWN,
+  UP/DOWN/LEFT/RIGHT, E1-E6, ENTER, DELETE, PF1, KP5, TIMEOUT),
+  verifying the stub placeholders forever; SMG$K_TRM_UNKNOWN carries
+  an #ifndef fallback (0xFFFF = "not in this smgdef.h"), the stub
+  gained it (0x011E) and IO$_READVBLK. GATE FIX: vmscheck now begins
+  with a PRISTINE build/vmscheck (a failed run's stale vms-flow.o
+  collided with the ts.probe *.o glob - cleanup-at-the-end could not
+  help a mid-recipe abort). io_vms.c unchanged - the instruments pick
+  the read-path fix (the likely shape: the Ctrl+Z-class failed read
+  mapped to the literal 0x1A, and 'e' handled by whatever the ladder
+  reveals).
+
 - 2026-12-11 — THE PROMPT WINDOW'S DEAD RE-CREATE fixed (the
   maintainer's probe verdict: BOTH replicas work, every condition
   SS$_NORMAL - the fixed replica's session/echo/reveal/second

@@ -82,6 +82,7 @@ vmscheck :
 	for f in command data display edit ts help macro search blocks files; do \
 		gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS ${SRCDIR}/$$f.c -o /dev/null || exit 1; \
 	done
+	@rm -rf build/vmscheck
 	@mkdir -p build/vmscheck
 	for f in command data display edit ts help macro search blocks files; do \
 		gcc-16 -c -O2 -std=c89 -DVMS ${SRCDIR}/$$f.c -o build/vmscheck/$$f.o || exit 1; \

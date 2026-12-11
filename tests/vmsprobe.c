@@ -28,11 +28,19 @@
  *     modification is followed by a SENSEMODE read-back, so the
  *     report shows ACTUAL values, not assumed ones. On-display lines
  *     are written without update batching (immediate, independently
- *     observable operations for diagnostics). The keyboard sweep is
- *     count-based: exactly PROBE_KEYS keystrokes are collected, so
- *     no key value (not even Ctrl+Z's) can end it early; a failed
- *     read does end it, with the condition reported. Build and run
- *     on the VAX:
+ *     observable operations for diagnostics). The RAW-BYTE LADDER
+ *     runs before SMG comes up: the backend's raw characteristics
+ *     applied on the probe's own channel, then one-byte reads with
+ *     every byte printed as it arrives - the state DCL and EDT
+ *     never test, and the layer below SMG's keystroke parser. The
+ *     SMG$K_TRM_ vocabulary is reported as compiled (the target's
+ *     real smgdef.h values - the stub headers carry placeholders).
+ *     The keyboard sweep is count-based: exactly PROBE_KEYS
+ *     keystrokes are collected, so no key value can end it early; a
+ *     FAILED READ IS RECORDED - its status painted at the slot, the
+ *     sweep continues - a failed read is itself a finding (the
+ *     Ctrl+Z convention), and its status value is the datum the
+ *     backend's read-path fix needs. Build and run on the VAX:
  *         $ CC VMSPROBE
  *         $ LINK VMSPROBE,TS.OPT/OPTIONS
  *         $ RUN VMSPROBE
@@ -46,6 +54,7 @@
 #include <ttdef.h>
 #include <tt2def.h>
 #include <dvidef.h>
+#include <smgdef.h>
 
 /* The CLI control-character mask bits: the documented values (see
  * io_vms.c for the full note - the probe deliberately duplicates the
@@ -56,6 +65,14 @@
 #endif
 #ifndef LIB$M_CLI_CTRLY
 # define LIB$M_CLI_CTRLY	0x02000000UL
+#endif
+
+/* The documented "unrecognized terminator" condition - the 'e' key's
+ * sweep result (0000) is suspected to be exactly it. The fallback
+ * value means "not in this smgdef.h" (the io_vms.c pattern for
+ * codes not certain to exist on 5.5). */
+#ifndef SMG$K_TRM_UNKNOWN
+# define SMG$K_TRM_UNKNOWN	0xFFFFUL
 #endif
 
 extern int smg$create_pasteboard ();
@@ -81,12 +98,15 @@ extern int lib$enable_ctrl ();
 #define PROBE_KEYS	32
 #define KEY_PER_ROW	6
 #define SWEEP_ROW	17
+#define LADDER_BYTES	16
 
 static void probe_line (unsigned long *dsp, int row, int col,
 	char *text);
 static unsigned long tt_sense (unsigned short chan, unsigned long *buf);
 static unsigned long tt_setmode (unsigned short chan, unsigned long *buf);
 static void tt_state (char *buf, char *label, unsigned long *mode);
+static unsigned long tt_read1 (unsigned short chan, unsigned char *b);
+static void trm_report (void);
 
 /* #######################################################################
  * static void probe_line (unsigned long *dsp, int row, int col,
@@ -205,6 +225,88 @@ static void tt_state (char *buf, char *label, unsigned long *mode)
 		((mode[2] & TT2$M_PASTHRU) != 0) ? "ON" : "OFF",
 		((mode[1] & TT$M_TTSYNC) != 0) ? "ON" : "OFF");
 }
+/* #######################################################################
+ * static unsigned long tt_read1 (unsigned short chan, unsigned char *b)
+ * purpose:
+ *     Read ONE raw byte from the terminal below SMG (a single-byte
+ *     IO$_READVBLK) - the raw ladder's rung.
+ * returns:
+ *     SS$_NORMAL on success (service status and IOSB completion both
+ *     checked), the failing condition value otherwise. The byte lands
+ *     in *b only on success.
+ * parameters:
+ *     unsigned short chan: the terminal I/O channel.
+ *     unsigned char *b: the byte read.
+ * notes:
+ *     The IOSB is initialized before the operation, per the work
+ *     order. The caller prints both the status and the byte: a read
+ *     that fails (the documented Ctrl+Z convention) is itself a
+ *     finding.
+ * ####################################################################### */
+static unsigned long tt_read1 (unsigned short chan, unsigned char *b)
+{
+	unsigned short	iosb[4];
+	unsigned long	status;
+
+	iosb[0] = iosb[1] = iosb[2] = iosb[3] = 0;
+	status = sys$qiow (0, chan, IO$_READVBLK, iosb, 0, 0,
+		b, 1, 0, 0, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	return (SS$_NORMAL);
+}
+/* #######################################################################
+ * static void trm_report (void)
+ * purpose:
+ *     Print the terminator-code vocabulary AS COMPILED ON THIS
+ *     TARGET: the real smgdef.h's SMG$K_TRM_ values - the gate
+ *     machine's stub headers carry placeholders, so this report is
+ *     what verifies them against reality. SMG$K_TRM_UNKNOWN is the
+ *     documented "unrecognized terminator" condition; the 'e' key's
+ *     sweep result (0000) is suspected to be exactly it.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The constants not certain to exist on 5.5 print their absence
+ *     instead of a value - the same #ifdef pattern the backend uses.
+ *     An UNKNOWN of FFFF means the header did not define it.
+ * ####################################################################### */
+static void trm_report (void)
+{
+	printf ("SMG$K_TRM values (this target's smgdef.h):\n");
+	printf ("  UNKNOWN  = %04X\n", (unsigned int) SMG$K_TRM_UNKNOWN);
+	printf ("  UP       = %04X\n", (unsigned int) SMG$K_TRM_UP);
+	printf ("  DOWN     = %04X\n", (unsigned int) SMG$K_TRM_DOWN);
+	printf ("  LEFT     = %04X\n", (unsigned int) SMG$K_TRM_LEFT);
+	printf ("  RIGHT    = %04X\n", (unsigned int) SMG$K_TRM_RIGHT);
+	printf ("  E1       = %04X\n", (unsigned int) SMG$K_TRM_E1);
+	printf ("  E2       = %04X\n", (unsigned int) SMG$K_TRM_E2);
+	printf ("  E3       = %04X\n", (unsigned int) SMG$K_TRM_E3);
+	printf ("  E4       = %04X\n", (unsigned int) SMG$K_TRM_E4);
+	printf ("  E5       = %04X\n", (unsigned int) SMG$K_TRM_E5);
+	printf ("  E6       = %04X\n", (unsigned int) SMG$K_TRM_E6);
+	printf ("  ENTER    = %04X\n", (unsigned int) SMG$K_TRM_ENTER);
+#ifdef SMG$K_TRM_DELETE
+	printf ("  DELETE   = %04X\n", (unsigned int) SMG$K_TRM_DELETE);
+#else
+	printf ("  DELETE   = not defined\n");
+#endif
+	printf ("  PF1      = %04X\n", (unsigned int) SMG$K_TRM_PF1);
+	printf ("  KP5      = %04X\n", (unsigned int) SMG$K_TRM_KP5);
+#ifdef SMG$K_TRM_TIMEOUT
+	printf ("  TIMEOUT  = %04X\n", (unsigned int) SMG$K_TRM_TIMEOUT);
+#else
+	printf ("  TIMEOUT  = not defined\n");
+#endif
+}
 
 int main (void)
 {
@@ -217,6 +319,9 @@ int main (void)
 	unsigned long	ctrl_saved;
 	unsigned long	keys[PROBE_KEYS];
 	unsigned long	keycond[PROBE_KEYS];
+	unsigned long	lad_val[LADDER_BYTES];	/* the ladder's bytes	*/
+	unsigned long	lad_cond[LADDER_BYTES];	/* each read's status	*/
+	int		lad_count;		/* bytes actually read	*/
 	unsigned long	chk_pas[6];	/* A..F: PASTHRU effective	*/
 	unsigned long	chk_tt[6];	/* A..F: TTSYNC effective	*/
 	unsigned long	t1;
@@ -306,6 +411,13 @@ int main (void)
 		keys[i] = 0;
 		keycond[i] = 0;
 	}
+	lad_count = 0;
+	for (i = 0; i < LADDER_BYTES; i++)
+	{
+		lad_val[i] = 0;
+		lad_cond[i] = 0;
+	}
+	trm_report ();
 
 	/* Step 1: assign the interactive terminal. */
 	t1 = sys$assign (&ttdev, &tt_chan, 0, 0);
@@ -349,6 +461,48 @@ int main (void)
 		printf ("3 cli ctrl disable     status %08X  (requested %08X, previous %08X)\n",
 			(unsigned int) t3, (unsigned int) mask,
 			(unsigned int) ctrl_saved);
+	}
+
+	/* The RAW-BYTE LADDER: the backend's raw characteristics (PASTHRU
+	 * on, TTSYNC off) applied on the probe's own channel - the state
+	 * DCL and EDT never test, since they read in the driver's normal
+	 * mode - then one-byte reads BELOW SMG with every byte printed as
+	 * it arrives. The 'e' key works in DCL and EDT on this console:
+	 * if the raw byte here is 65 and the SMG sweep still reports 0000
+	 * (SMG$K_TRM_UNKNOWN), the transformation is SMG's own parser; if
+	 * the byte differs, the console's raw-mode behavior is the
+	 * culprit. Press: e, E, a, Ctrl+Z, an arrow key. */
+	if (tt_saved_ok)
+	{
+		unsigned long	lad_cur[3];
+		unsigned long	lad_new[3];
+		unsigned long	lad_sense;
+		unsigned long	lad_set;
+		unsigned long	lad_res;
+		unsigned char	b;
+		int		i;
+
+		lad_sense = tt_sense (tt_chan, lad_cur);
+		memcpy (lad_new, lad_cur, sizeof (lad_new));
+		lad_new[1] &= ~TT$M_TTSYNC;
+		lad_new[2] |= TT2$M_PASTHRU;
+		lad_set = tt_setmode (tt_chan, lad_new);
+		printf ("raw ladder: sense %08X setmode %08X - press keys now\n",
+			(unsigned int) lad_sense, (unsigned int) lad_set);
+		printf ("  e, E, a, Ctrl+Z, an arrow key (%d bytes)\n",
+			LADDER_BYTES);
+		for (i = 0; i < LADDER_BYTES; i++)
+		{
+			b = 0;
+			lad_cond[i] = tt_read1 (tt_chan, &b);
+			lad_val[i] = (unsigned long) b;
+			lad_count++;
+			printf ("  byte %2d: cond %08X  value %02X\n",
+				i + 1, (unsigned int) lad_cond[i],
+				(unsigned int) lad_val[i]);
+		}
+		lad_res = tt_setmode (tt_chan, tt_orig);
+		printf ("raw ladder: restored %08X\n", (unsigned int) lad_res);
 	}
 
 	/* Step 4: the SMG pasteboard. */
@@ -1039,8 +1193,13 @@ int main (void)
 			"SWEEP: press 32 keys (the Ctrl keys matter)");
 	}
 
-	/* Step 10: the keyboard sweep - count-based, raw codes only,
-	 * and only when the configuration verified. */
+	/* Step 10: the keyboard sweep - count-based, raw codes only, and
+	 * only when the configuration verified. A FAILED READ IS
+	 * RECORDED, not fatal: its status is painted at the slot and
+	 * reported in the summary, and the sweep continues (bounded by
+	 * the count). A failed read is itself a finding - the Ctrl+Z
+	 * convention terminates SMG's reads - and its status value is
+	 * the datum the backend's read-path fix needs. */
 	if (cfg_ok && kbd_ok)
 	{
 		if (pasted)
@@ -1054,11 +1213,16 @@ int main (void)
 			term = 0;
 			w3 = smg$read_keystroke (&kbd, &term);
 			keycond[nkeys] = w3;
-			if (!(w3 & 1))
+			if (w3 & 1)
 			{
-				break;		/* a failed read ends the sweep */
+				keys[nkeys] = term;
 			}
-			keys[nkeys] = term;
+			else
+			{
+				keys[nkeys] = 0;	/* a failed read: the
+							 * status is the
+							 * datum */
+			}
 			if (nkeys == 0 && chan_ok)
 			{
 				/* Checkpoint E: did the first read disturb the
@@ -1077,7 +1241,16 @@ int main (void)
 			}
 			row = SWEEP_ROW + nkeys / KEY_PER_ROW;
 			col = 1 + (nkeys % KEY_PER_ROW) * 12;
-			sprintf (line, "%04X", (unsigned int) term);
+			if (w3 & 1)
+			{
+				sprintf (line, "%04X", (unsigned int) term);
+			}
+			else
+			{
+				/* the failed read's status painted at the
+				 * slot - eight hex fits the 12-col spacing */
+				sprintf (line, "%08X", (unsigned int) w3);
+			}
 			if (pasted)
 			{
 				probe_line (&dsp, row, col, line);
@@ -1175,6 +1348,13 @@ int main (void)
 	printf ("13 cli ctrl restore    status %08X\n", (unsigned int) t9);
 	printf ("14 terminal deassign   status %08X\n", (unsigned int) t10);
 	printf ("configuration: %s\n", cfg_ok ? "VERIFIED" : "FAILED");
+	printf ("raw ladder (%d bytes):\n", lad_count);
+	for (i = 0; i < lad_count; i++)
+	{
+		printf ("  byte %2d: cond %08X  value %02X\n", i + 1,
+			(unsigned int) lad_cond[i], (unsigned int) lad_val[i]);
+	}
+	trm_report ();
 	printf ("keys seen (%d):\n", nkeys);
 	for (i = 0; i < nkeys; i++)
 	{

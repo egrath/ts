@@ -7,5 +7,6 @@
 
 #define IO$_SENSEMODE		0x000000C0
 #define IO$_SETMODE		0x000000C1
+#define IO$_READVBLK		0x000000C2
 
 #endif /* STUB_IODEF_H */
