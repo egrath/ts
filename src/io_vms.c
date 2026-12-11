@@ -256,6 +256,8 @@ static int have[TS_WIN_COUNT];	/* the window is writable	*/
 static int wrow[TS_WIN_COUNT];	/* tracked cursor, 0-based	*/
 static int wcol[TS_WIN_COUNT];	/*   "      "      "       "	*/
 static unsigned wattr[TS_WIN_COUNT];	/* attr state per window */
+static int wox[TS_WIN_COUNT];	/* the window's paste column	*/
+static int wwid[TS_WIN_COUNT];	/*   and its display's width	*/
 
 static unsigned long pbid = 0;	/* the pasteboard id		*/
 static unsigned long kbid = 0;	/* the virtual keyboard id	*/
@@ -308,27 +310,30 @@ static void prompt_session (int w);
 /* #######################################################################
  * static void prompt_teardown (void)
  * purpose:
- *     End the prompt overlay session: delete the pasted overlay
- *     display (SMG repaints the revealed edit row natively) and
- *     clear the tracked state. Idempotent - nothing happens when no
- *     session is up.
+ *     End the prompt overlay session: delete the overlay display
+ *     (SMG repaints the revealed edit row natively) and clear the
+ *     tracked state. Idempotent - nothing happens when no display
+ *     is owned. The guard covers an owned-but-unpasted display (a
+ *     failed paste) too: no orphan display survives a session.
  * returns:
  *     Nothing.
  * parameters:
  *     None.
  * notes:
  *     The delete runs outside the update batch (batch_end first,
- *     batch_begin after) - the structural-operation pattern.
+ *     batch_begin after) - the structural-operation pattern. The
+ *     overlay's column offset (wox) dies with the display.
  * ####################################################################### */
 static void prompt_teardown (void)
 {
-	if (prompt_pasted)
+	if (prompt_pasted || have[TS_WIN_PROMPT])
 	{
 		batch_end ();
 		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
 		dsp[TS_WIN_PROMPT] = 0;
 		have[TS_WIN_PROMPT] = 0;
 		prompt_pasted = 0;
+		wox[TS_WIN_PROMPT] = 0;
 		batch_begin ();
 	}
 }
@@ -382,21 +387,45 @@ static void prompt_session (int w)
 	int		srow;			/* the pending cursor, saved	*/
 	int		scol;			/* across a re-create		*/
 	unsigned	sattr;
+	int		pcol;			/* the session's column		*/
+	int		pwid;			/*   and the overlay's width	*/
 
 	if (w == TS_WIN_PROMPT)
 	{
-		if (!have[TS_WIN_PROMPT])
+		if (!prompt_pasted)
 		{
-			/* The re-create must be TRANSPARENT to the writer
-			 * waiting in put_text: the_create resets the
-			 * tracked cursor and attribute state, so the
-			 * pending position is saved around it. Without
-			 * this every write into a re-created display
-			 * would land at its origin instead. */
+			/* THE OVERLAY'S GEOMETRY (the transparency fix,
+			 * bug 4a): the display is created at the
+			 * PROMPT'S OWN column (the tracked cursor the
+			 * writer is about to use) with the width to the
+			 * right edge, so the cells before it are never
+			 * covered - the edit row's text shows around the
+			 * prompt natively, with its own attributes, and
+			 * the session end reveals the covered span. The
+			 * display is PER-SESSION (deleted at the end),
+			 * so it is created here at the session's own
+			 * geometry - with the writer's pending cursor
+			 * saved around the_create's reset. */
+			if (have[TS_WIN_PROMPT])
+			{
+				prompt_teardown ();	/* a stale display
+							 * at the wrong
+							 * geometry */
+			}
+			pcol = wcol[TS_WIN_PROMPT];
+			if (pcol < 0)
+			{
+				pcol = 0;
+			}
+			if (pcol >= TS_COLS)
+			{
+				pcol = TS_COLS - 1;
+			}
+			pwid = TS_COLS - pcol;
 			srow = wrow[TS_WIN_PROMPT];
 			scol = wcol[TS_WIN_PROMPT];
 			sattr = wattr[TS_WIN_PROMPT];
-			if (!(the_create (TS_WIN_PROMPT, 1, TS_COLS,
+			if (!(the_create (TS_WIN_PROMPT, 1, pwid,
 				helplines + 2, 0, 0) & 1))
 			{
 				return;			/* the prompt stays unavailable */
@@ -404,11 +433,9 @@ static void prompt_session (int w)
 			wrow[TS_WIN_PROMPT] = srow;
 			wcol[TS_WIN_PROMPT] = scol;
 			wattr[TS_WIN_PROMPT] = sattr;
-		}
-		if (!prompt_pasted)
-		{
+			wox[TS_WIN_PROMPT] = pcol;
 			pr = (unsigned long) (helplines + 3);	/* SMG counts from 1 */
-			pc = 1;
+			pc = (unsigned long) (pcol + 1);
 			batch_end ();
 			status = smg$paste_virtual_display (&dsp[TS_WIN_PROMPT],
 				&pbid, &pr, &pc);
@@ -796,7 +823,7 @@ static void put_text (int w, char *s, int len, unsigned attr)
 			d.dsc$b_class = DSC$K_CLASS_S;
 			d.dsc$a_pointer = s;
 			row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
-			col = (unsigned long) (wcol[w] + 1);
+			col = (unsigned long) (wcol[w] - wox[w] + 1);
 			rend = the_rend (attr);
 			status = smg$put_chars (&dsp[w], &d, &row, &col,
 				0, &rend, 0, 0);
@@ -850,7 +877,7 @@ static void place_cursor (int w)
 		return;
 	}
 	row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
-	col = (unsigned long) (wcol[w] + 1);
+	col = (unsigned long) (wcol[w] - wox[w] + 1);
 	if (row < 1)
 	{
 		row = 1;
@@ -863,9 +890,9 @@ static void place_cursor (int w)
 	{
 		col = 1;
 	}
-	if (col > (unsigned long) TS_COLS)
+	if (col > (unsigned long) wwid[w])
 	{
-		col = (unsigned long) TS_COLS;
+		col = (unsigned long) wwid[w];
 	}
 	smg$set_cursor_abs (&dsp[w], &row, &col);
 }
@@ -931,6 +958,8 @@ static unsigned long the_create (int w, int rows, int cols,
 	wrow[w] = 0;
 	wcol[w] = 0;
 	wattr[w] = TS_ATTR_NORMAL;
+	wox[w] = 0;
+	wwid[w] = cols;
 	return (SS$_NORMAL);
 }
 /* #######################################################################
@@ -1011,9 +1040,11 @@ void ts_term_init (void)
 	batch_begin ();
 
 	/* Set up the windows: the status line, the tab ruler and the
-	 * edit window are pasted immediately; the prompt display is
-	 * created UNPASTED - it is pasted on top of the edit display
-	 * only while a prompt session is active. */
+	 * edit window are pasted immediately; the PROMPT display is
+	 * created PER SESSION, at the prompt's own column with the
+	 * width to the right edge (prompt_session) - the overlay covers
+	 * only the cells the prompt paints, so the edit row shows
+	 * around it natively. */
 	status = the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0, 1);
 	if (!(status & 1))
 	{
@@ -1030,12 +1061,6 @@ void ts_term_init (void)
 	{
 		the_fatal ("smg$create_virtual_display (edit window)", status);
 	}
-	status = the_create (TS_WIN_PROMPT, 1, TS_COLS, helplines + 2, 0,
-		0);
-	if (!(status & 1))
-	{
-		the_fatal ("smg$create_virtual_display (prompt line)", status);
-	}
 	/* TS_WIN_HELP stays uncreated - the persistent help window is
 	 * dead code upstream (never assigned in the curses backend). */
 
@@ -1045,17 +1070,18 @@ void ts_term_init (void)
  * void ts_term_layout (void)
  * purpose:
  *     Recreate the window geometry after the help overlay's height
- *     changed (toggle_help): the edit display (and with it the
- *     prompt's row) is destroyed and recreated; the status and ruler
- *     displays keep their geometry.
+ *     changed (toggle_help): the edit display is destroyed and
+ *     recreated; the status and ruler displays keep their geometry,
+ *     and the prompt display dies with the session (it is created
+ *     per session at the prompt's own column anyway).
  * returns:
  *     Nothing.
  * parameters:
  *     None.
  * notes:
  *     Reads helplines, writes editlines. On a failed recreation the
- *     edit and prompt windows stay marked unavailable (their writes
- *     no-op) instead of running against a deleted display.
+ *     edit window stays marked unavailable (its writes no-op)
+ *     instead of running against a deleted display.
  * ####################################################################### */
 void ts_term_layout (void)
 {
@@ -1065,13 +1091,11 @@ void ts_term_layout (void)
 	{
 		return;
 	}
-	if (prompt_pasted)
-	{
-		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
-		dsp[TS_WIN_PROMPT] = 0;
-		have[TS_WIN_PROMPT] = 0;
-		prompt_pasted = 0;
-	}
+	prompt_teardown ();			/* a live session dies with
+						 * the old geometry; the
+						 * next session creates
+						 * its own display */
+	prompt_pending = 0;
 	smg$delete_virtual_display (&dsp[TS_WIN_EDIT]);
 	dsp[TS_WIN_EDIT] = 0;
 	have[TS_WIN_EDIT] = 0;
@@ -1081,12 +1105,6 @@ void ts_term_layout (void)
 	if (!(status & 1))
 	{
 		return;
-	}
-	status = the_create (TS_WIN_PROMPT, 1, TS_COLS, helplines + 2, 0,
-		0);
-	if (!(status & 1))
-	{
-		have[TS_WIN_PROMPT] = 0;
 	}
 }
 /* #######################################################################
@@ -1130,6 +1148,7 @@ void ts_term_done (void)
 		have[i] = 0;
 	}
 	prompt_pasted = 0;
+	prompt_pending = 0;
 	if (kbd_ok)
 	{
 		smg$delete_virtual_keyboard (&kbid);
@@ -1412,8 +1431,11 @@ void ts_rule (int w, unsigned attr)
  * parameters:
  *     None.
  * notes:
- *     No-op on SMG: the prompt writes into the edit display itself,
- *     there is no second window to keep in step.
+ *     No-op on SMG: the transparency it provides on curses comes
+ *     from the overlay's GEOMETRY here - the prompt display is
+ *     created at the prompt's own column and covers only the cells
+ *     the prompt paints, so the edit row's text shows around it
+ *     natively, with its own attributes. There is nothing to copy.
  * ####################################################################### */
 void ts_copy_bg (void)
 {

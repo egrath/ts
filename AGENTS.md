@@ -264,6 +264,46 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — THE SHELL-RETURN REPAINT + BUG 4a'S GEOMETRY FIX. THE
+  GARBLED RETURN (the maintainer's report: after ^K! returns, the
+  screen must be redrawn once - the ruler missing): the re-entry
+  works but the FLICKER ROUND'S CHANGE TRACKERS (ruler_paint,
+  status_linecol, status_macro - all function-local static last_*
+  sentinels) still remember the pre-spawn paint, so the next
+  display() cycle SKIPS them against the fresh blank displays (the
+  edit text repaints - dpage is untracked - which is why a manual
+  full redraw fixed it). THE KEY_RESIZE PATH never showed this
+  because a resize changes TS_COLS, the ruler's tracked input, so
+  the tracker fires by accident. THE FIX: display.c gains
+  display_stale + display_invalidate() (public, ts.h) - the three
+  tracked painters consult the flag in their skip guards, display()
+  clears it after the three run, and do_shell calls
+  status_line() (the full painter - the fresh status display is
+  blank) + display_invalidate() right after ts_term_recover().
+  BUG 4a (the opaque overlay) - REACTIVATED by the maintainer, and
+  fixed BETTER than the deferred plan: instead of
+  SMG$READ_FROM_DISPLAY (whose 5.5 availability was the open
+  question), THE OVERLAY'S GEOMETRY now provides the transparency:
+  prompt_session creates the display at THE PROMPT'S OWN COLUMN
+  (the tracked cursor the writer is about to use) with the width to
+  the right edge - the cells before the prompt are never covered,
+  the edit row's text shows around the prompt NATIVELY with its
+  own attributes, and the session end reveals only the covered
+  span. The init's and layout's full-width prompt creates are
+  GONE (the display is per-session, at the session's own geometry);
+  the per-window paste offset (wox) and width (wwid) arrays carry
+  the geometry - put_text and place_cursor subtract the offset, the
+  cursor clamps against the real width; prompt_teardown now deletes
+  any owned display (a failed paste's orphan included) and resets
+  the offset; ts_term_done clears prompt_pending. ts_copy_bg stays
+  a no-op - the geometry provides what it provided on curses (the
+  doc rewritten). THE FLOW TEST: 17 checks - the per-session
+  create, the col-0 prompt covering the full row, the col-12
+  prompt's overlay starting at column 12 with the reduced width,
+  plus all the earlier pins. HARDWARE PASS: ^K! returning with a
+  complete screen (no manual redraw), and the abandon prompt over
+  a full edit row showing the row's text around the message.
+
 - 2026-12-11 — THE FOUR-BUG ROUND (the maintainer's list after the
   prompt/^Z fixes verified working). BUG 2 (^K I renders one wrapped
   line): put_text did not implement '\n' - curses' waddstr advances
@@ -2287,17 +2327,6 @@ cursor clamps at the marker start and nothing can be written behind it.
   guards it (screen-stream check — the saved file alone hid the bug).
 
 ## Known issues / notes (not yet fixed)
-
-- **VMS: the prompt overlay is opaque** (cosmetic, deferred by the
-  maintainer's call): a prompt over a full edit row blanks the row
-  under it, where the curses prompt window shows the row's text
-  through its unwritten cells (ts_copy_bg copies the edit's cells
-  under it). The faithful fix would be a real `ts_copy_bg` on SMG:
-  read the edit display's first-row cells (`SMG$READ_FROM_DISPLAY`)
-  into the overlay before the prompt's text. Open question:
-  whether 5.5's SMGSHR exports `SMG$READ_FROM_DISPLAY` at all (a
-  link-resolves question, like `SMG$UPDATE_DISPLAY` was - the probe
-  can answer it in one run).
 
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see

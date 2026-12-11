@@ -152,6 +152,37 @@ int wait_key (void)
 	return (ts_getkey (TS_WIN_PROMPT));
 }
 
+/* The change trackers' stale mark: when the backend re-enters behind
+ * the core's back (the shell escape's ts_term_recover creates FRESH,
+ * blank displays), the tracked painters still remember the pre-spawn
+ * paint and would skip. display_invalidate() marks them stale; the
+ * next display() cycle repaints the ruler and the status fragments
+ * whatever the buffer says, then clears the mark here. */
+static int display_stale = 0;
+
+/* #######################################################################
+ * void display_invalidate (void)
+ * purpose:
+ *     Force one full repaint of the change-tracked screen parts
+ *     (the tab ruler, the L/C position fragment and the macro
+ *     indicator): the next display() cycle paints them regardless
+ *     of the tracked state, then the tracking resumes.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Called when the displays were replaced behind the tracking's
+ *     back - the shell escape's backend re-entry leaves fresh blank
+ *     displays while the trackers still say "already painted". The
+ *     edit text needs no invalidation: its repaints are untracked
+ *     (disp_mode), and the caller paints the full status line
+ *     itself.
+ * ####################################################################### */
+void display_invalidate (void)
+{
+	display_stale = 1;
+}
 /* #######################################################################
  * static void status_macro (int force)
  * purpose:
@@ -183,7 +214,8 @@ static void status_macro (int force)
 	char	*ind;
 
 	state = macro_state ();
-	if (!force && state == last_state && TS_COLS == last_cols)
+	if (!force && !display_stale && state == last_state
+		&& TS_COLS == last_cols)
 	{
 		return;
 	}
@@ -274,7 +306,7 @@ static void status_linecol (int force)
 	static int last_cols = -1;
 	static int last_paste = -1;
 
-	if (!force && txt_x == last_x && txt_y == last_y
+	if (!force && !display_stale && txt_x == last_x && txt_y == last_y
 		&& TS_COLS == last_cols && paste_mode == last_paste)
 	{
 		return;
@@ -847,7 +879,7 @@ static void ruler_paint (void)
 	static int last_marg = -1;
 	int c;
 
-	if (txt_y == last_y && scr_ybeg == last_beg &&
+	if (!display_stale && txt_y == last_y && scr_ybeg == last_beg &&
 		tabdef == last_tab && TS_COLS == last_cols &&
 		rt_marg == last_marg)
 	{
@@ -1104,6 +1136,9 @@ void display (void)
 
 	/* keep the tab ruler in sync (row 1) */
 	ruler_paint ();
+	display_stale = 0;			/* the invalidation is spent
+						 * once the tracked parts
+						 * are repainted */
 
 	/* Restore cursor */
 	ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, txt_y - scr_ybeg);

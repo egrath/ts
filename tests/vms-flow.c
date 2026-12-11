@@ -62,15 +62,19 @@ static void check (char *what, int cond)
 int main (void)
 {
 	ts_term_init ();
-	check ("init creates the prompt display",
-		have[TS_WIN_PROMPT] == 1);
+	check ("init leaves the prompt display uncreated (per-session)",
+		have[TS_WIN_PROMPT] == 0);
 	check ("init leaves the overlay unpasted", prompt_pasted == 0);
 
 	/* session 1: the startup warning's write opens the overlay. */
 	ts_set_cursor (TS_WIN_PROMPT, 0, 0);
 	ts_addstr (TS_WIN_PROMPT, "new file");
+	check ("the first prompt write creates the display",
+		have[TS_WIN_PROMPT] == 1);
 	check ("the first prompt write opens the session",
 		prompt_pasted == 1);
+	check ("the col-0 prompt covers the full row",
+		wox[TS_WIN_PROMPT] == 0 && wwid[TS_WIN_PROMPT] == TS_COLS);
 	check ("the write lands at the tracked cursor",
 		wcol[TS_WIN_PROMPT] == 8);
 
@@ -93,6 +97,9 @@ int main (void)
 		prompt_pasted == 1);
 	check ("the pending cursor survives the re-create",
 		wcol[TS_WIN_PROMPT] == 17);
+	check ("the col-12 prompt starts its overlay at column 12",
+		wox[TS_WIN_PROMPT] == 12
+		&& wwid[TS_WIN_PROMPT] == TS_COLS - 12);
 
 	/* The pending teardown - the curses touch-and-repaint timing:
 	 * ts_touch(EDIT) is the mark prompt() leaves; the overlay must

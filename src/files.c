@@ -835,6 +835,13 @@ void do_shell (void)
 		ts_term_recover ();	/* Re-enter the backend after the
 					 * spawn (a no-op where curses
 					 * re-enters at the next refresh) */
+		status_line ();		/* The fresh status display is
+					 * blank - paint the whole line
+					 * now (the edit text follows
+					 * via disp_mode = dpage) */
+		display_invalidate ();	/* The change trackers remember
+					 * the pre-spawn paint: force the
+					 * ruler and the fragments once */
 	}
 }
 
