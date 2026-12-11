@@ -84,7 +84,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   Off-hardware gate: `make vmscheck` compiles the backend warning-
   free on this machine against the DEC-shaped stub headers in
   `tests/vms-stubs/` (placeholder values, gate-only) AND the core
-  sources with `-DVMS` (their VMS paths) - cc with
+  sources with `-DVMS` (their VMS paths), then LINKS everything
+  against no-op SMG bodies - a compile-only gate cannot see a
+  missing global definition (the first VAX build's lesson) - cc with
   `-Wno-dollar-in-identifier-extension` (the SMG$ names need the
   VMS C '$' idiom), gcc-16 without `-Wpedantic` for io_vms.c (its
   only possible finding in that file is the mandatory '$' naming).
@@ -186,9 +188,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   `macro_drain`, `macro_pass_end`; edit.c has `overwrite_query`;
   blocks.c has `blk_clamp`; files.c has `shell_escape`; ts.c has
   `do_alloc`; io_vms.c has `the_display`, `the_rend`, `put_text`,
-  `place_cursor`, `the_create`, `the_key` - and the `alarm_*_hlp`
-  trampolines in command.c, covered by their own rule below; new
-  static helpers belong in this list).
+  `place_cursor`, `the_output`, `the_create`, `the_key` - and the
+  `alarm_*_hlp` trampolines in command.c, covered by their own rule
+  below; new static helpers belong in this list).
 - Format-string helpers: `stat_print` and `status` have fixed argument lists
   (call sites pass `NULL` for unused trailing args); `xw_printw` and `prompt`
   are variadic (`...` + `<stdarg.h>`, C89-standard) because several call sites
@@ -250,6 +252,35 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-11 — The first VAX build (the maintainer's DEC C 6.4 pass
+  on OpenVMS 5.5; every core file compiled error-free), three
+  findings, all fixed in this round: (1) smgtrm.h does not exist on
+  that install - removing the include compiled CLEAN, so smgdef.h
+  carries the video flags AND the SMG$K_TRM_* codes there; the
+  include is gone from io_vms.c, the smgtrm.h stub is deleted and
+  its codes live in the smgdef.h stub. (2) io_vms.c never DEFINED
+  TS_COLS/TS_LINES (ts.h only declares them extern; io_curses.c
+  defines them) - main()'s width check failed at LINK with
+  NUDFSYMS; the definitions are added. THE GATE LESSON: vmscheck
+  was compile-only, and a missing definition is a link-time
+  failure - the gate now LINKS the -DVMS core objects plus
+  io_vms.o against no-op SMG bodies (tests/vms-stubs/smgstub.c)
+  and discards the result. (3) OpenVMS 5.5's SMG does not export
+  SMG$UPDATE_DISPLAY - the link resolved 10 of the backend's 11
+  SMG references and not that one, so the SMG shareable image IS
+  found implicitly (IMAGELIB; no explicit /SHARE option was
+  needed) and the routine is a later addition. The flush is now
+  the 5.5 idiom: SMG$BEGIN_PASTEBOARD_UPDATE at init defers all
+  output, and the_output() (ts_flush/ts_refresh/ts_read_key) does
+  END (output the batch) + BEGIN (re-arm); VMS_SMG_USE_UPDATE_
+  DISPLAY switches later VMS builds to the single call; ts_term_
+  done closes any open batch before deleting the pasteboard.
+  HARDWARE WATCH (next pass): whether END_PASTEBOARD_UPDATE is
+  diff-based or a full repaint (full = serial traffic + flicker
+  per keystroke - report back), plus the file-header checklist
+  (terminator-code collision promise, renditions, RING_BELL, lone
+  ESC, Ctrl-C/Y).
 
 - 2026-12-10 — The VMS build compiler is DEC C / Compaq C 6.4 on
   OpenVMS 5.5 (the maintainer's toolchain; VAX C would have been

@@ -37,19 +37,22 @@
  *
  *     BUILD (DEC C 6.4, OpenVMS 5.5 - the maintainer builds
  *     manually): $ CC IO_VMS and the core sources, then LINK the
- *     objects per your DEC C setup (the C RTL) - SMG lives in the
- *     system shareable image, found through IMAGELIB; no option
- *     file is needed. The included headers (descrip.h, smgdef.h,
- *     smgtrm.h) ship with DEC C; if SMGTRM.H is not on this
- *     install, the SMG$K_TRM_* codes live in another DECC header
- *     (DIR SYS$INCLUDE:SMG*).
+ *     objects per your DEC C setup (the C RTL) - the SMG routines
+ *     resolve implicitly through IMAGELIB (the first hardware build
+ *     needed no explicit shareable-image option). descrip.h and
+ *     smgdef.h ship with DEC C, and smgdef.h carries the
+ *     SMG$K_TRM_* codes; smgtrm.h does not exist on this install
+ *     (hardware-verified, see the checklist).
  *
  *     HARDWARE-PASS CHECKLIST (what cannot be verified off the VAX):
- *     - the exact SMG$K_TRM_* names/values in VMS 5.5's headers
- *       (SMGTRM.H or SMGDEF.H - whichever carries them on this
- *       install) and the promise that terminator codes never overlap
- *       0x00-0xFF (the_key() maps by name; a collision would shadow
- *       the WordStar control keys),
+ *     - RESOLVED 2026-12-11: smgtrm.h does not exist on the target,
+ *       smgdef.h carries the SMG$K_TRM_* codes. Still open: the
+ *       promise that terminator codes never overlap 0x00-0xFF (the
+ *       the_key() maps by name; a collision would shadow the
+ *       WordStar control keys),
+ *     - SMG$END_PASTEBOARD_UPDATE: diff-based output (wanted) or a
+ *       full repaint (serial-line traffic and flicker on every
+ *       keystroke - report back),
  *     - SMG$PUT_CHARS' rendition-set argument (BOLD/REVERSE/
  *       UNDERLINE) - if the argument is ignored on this vintage,
  *       attributes go missing silently; the fallback would map bold
@@ -63,9 +66,11 @@
 
 #include "ts.h"
 
+/* smgdef.h carries the video rendition flags AND the SMG$K_TRM_*
+ * terminator codes on the target (DEC C 6.4, OpenVMS 5.5): there is
+ * no smgtrm.h on that install (hardware-verified). */
 #include <descrip.h>
 #include <smgdef.h>
-#include <smgtrm.h>
 
 /* VAX C ships no prototypes for the SMG routines, and DEC C's
  * <smg$routines.h> prototypes the FULL optional-argument lists -
@@ -89,7 +94,18 @@ extern int smg$put_chars (int *, struct dsc$descriptor_s *,
 	int *, int *, int *, int *, int *);
 extern int smg$erase_display (int *);
 extern int smg$set_cursor_abs (int *, int *, int *);
+/* The physical flush: OpenVMS 5.5's SMG does not export
+ * SMG$UPDATE_DISPLAY (the first hardware build resolved 10 of this
+ * file's 11 SMG references and not that one - the routine is a later
+ * addition). There the batch is flushed with the BEGIN/END_PASTEBOARD_
+ * UPDATE pair; later VMS versions can define VMS_SMG_USE_UPDATE_
+ * DISPLAY for the single call. */
+#ifndef VMS_SMG_USE_UPDATE_DISPLAY
+extern int smg$begin_pasteboard_update (int *);
+extern int smg$end_pasteboard_update (int *);
+#else
 extern int smg$update_display (int *);
+#endif
 extern int smg$read_keystroke (int *, unsigned int *);
 extern int smg$ring_bell (int *);
 #endif
@@ -135,10 +151,14 @@ static int pbid = 0;		/* the pasteboard id		*/
 static int pstack[8];
 static int pcount = 0;
 
+int	TS_COLS = 80;			/* The terminal's width  */
+int	TS_LINES = 24;			/*   and height          */
+
 static int the_display (int w);
 static int the_rend (unsigned attr);
 static void put_text (int w, char *s, int len, unsigned attr);
 static void place_cursor (int w);
+static void the_output (void);
 static void the_create (int w, int rows, int cols, int srow, int scol);
 static int the_key (int k);
 
@@ -282,6 +302,32 @@ static void place_cursor (int w)
 	smg$set_cursor_abs (&dsp[the_display (w)], &row, &col);
 }
 /* #######################################################################
+ * static void the_output (void)
+ * purpose:
+ *     The physical flush: output the batched pasteboard changes and
+ *     start the next batch (SMG$UPDATE_DISPLAY on later VMS).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     On OpenVMS 5.5 SMG$END_PASTEBOARD_UPDATE outputs what changed
+ *     since the matching SMG$BEGIN_PASTEBOARD_UPDATE, and BEGIN re-
+ *     arms the deferral - together the 5.5 form of the later
+ *     SMG$UPDATE_DISPLAY. The hardware pass verifies that the END is
+ *     diff-based (a full repaint would show as serial-line traffic
+ *     and flicker on every keystroke).
+ * ####################################################################### */
+static void the_output (void)
+{
+#ifdef VMS_SMG_USE_UPDATE_DISPLAY
+	smg$update_display (&pbid);
+#else
+	smg$end_pasteboard_update (&pbid);
+	smg$begin_pasteboard_update (&pbid);
+#endif
+}
+/* #######################################################################
  * static void the_create (int w, int rows, int cols, int srow, int scol)
  * purpose:
  *     Create window w's virtual display (rows x cols) and paste it
@@ -357,6 +403,11 @@ void ts_term_init (void)
 
 	editlines = TS_LINES - helplines - 2;	/* Status line + ruler on top */
 
+#ifndef VMS_SMG_USE_UPDATE_DISPLAY
+	smg$begin_pasteboard_update (&pbid);	/* Defer physical output -
+						 * the flush is the_output() */
+#endif
+
 	/* Set up the windows: */
 	the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0);		/* Top line */
 	the_create (TS_WIN_RULER, 1, TS_COLS, 1, 0);		/* Tab ruler */
@@ -429,6 +480,9 @@ void ts_term_done (void)
 	}
 	if (pbid != 0)
 	{
+#ifndef VMS_SMG_USE_UPDATE_DISPLAY
+		smg$end_pasteboard_update (&pbid);	/* close any open batch */
+#endif
 		smg$delete_pasteboard (&pbid);
 		pbid = 0;
 	}
@@ -702,14 +756,15 @@ void ts_update (int w)
  * parameters:
  *     None.
  * notes:
- *     SMG transmits only the changed cells - its whole design point
- *     on 9600-baud VTs, so the flicker/speed architecture holds
- *     without the curses leaveok/idlok machinery.
+ *     SMG's pasteboard output is diff-based (its whole design point
+ *     on 9600-baud VTs), so the flicker/speed architecture holds
+ *     without the curses leaveok/idlok machinery - the hardware pass
+ *     verifies the batch END behaves that way on 5.5.
  * ####################################################################### */
 void ts_flush (void)
 {
 	place_cursor (TS_WIN_EDIT);
-	smg$update_display (&pbid);
+	the_output ();
 }
 /* #######################################################################
  * void ts_refresh (int w)
@@ -727,7 +782,7 @@ void ts_flush (void)
 void ts_refresh (int w)
 {
 	place_cursor (w);
-	smg$update_display (&pbid);
+	the_output ();
 }
 /* #######################################################################
  * void ts_scroll_ok (int w, int on)
@@ -814,7 +869,7 @@ int ts_read_key (int w)
 		return (pstack[--pcount]);
 	}
 	place_cursor (w);
-	smg$update_display (&pbid);
+	the_output ();
 	term = 0;
 	status = smg$read_keystroke (&pbid, &term);
 	if (!(status & 1))
