@@ -48,5 +48,6 @@
 #define SMG$K_TRM_PERIOD	0x011a
 #define SMG$K_TRM_ENTER		0x011b
 #define SMG$K_TRM_DELETE	0x011c
+#define SMG$K_TRM_TIMEOUT	0x011d
 
 #endif /* STUB_SMGDEF_H */

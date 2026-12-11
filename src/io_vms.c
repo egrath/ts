@@ -3,68 +3,94 @@
  * purpose:
  *     A curses-less backend implementing the terminal-independent ts_
  *     surface declared in ts.h on DEC's Screen Management facility
- *     (SMG$), the native terminal layer of OpenVMS: cell-diff updates
- *     built for VT terminals on serial lines, escape-sequence and
- *     keypad decoding included. Target: OpenVMS 5.5 on VAX, built
- *     with DEC C (Compaq C) 6.4.
+ *     (SMG$), the native terminal layer of OpenVMS: virtual displays
+ *     with cell-diff updates built for VT terminals on serial lines,
+ *     a virtual keyboard with decoded keypad input. Target: OpenVMS
+ *     5.5-2 on VAX, built with DEC C (Compaq C) 6.4.
  * notes:
- *     WINDOWS ARE SMG VIRTUAL DISPLAYS: one each for the status
- *     line, the tab ruler and the edit window, pasted at the same
- *     screen geometry the curses backend uses. The prompt window
- *     shares the edit display's first row (that is the curses
- *     geometry too - they overlap) and keeps its own tracked cursor;
- *     the persistent-help slot stays uncreated (dead code upstream,
- *     same as the curses backend). Because a display has ONE cursor
- *     but a ts_win has its own, the backend tracks row/column and
- *     attribute state per window in static arrays and converts to
- *     SMG's 1-based coordinates at the write.
+ *     OBJECTS AND WINDOWS. One SMG virtual display per window: the
+ *     status line, the tab ruler and the edit window; the prompt
+ *     window shares the edit display's first row (that is the curses
+ *     geometry too) and keeps its own tracked cursor; the help slot
+ *     stays uncreated (dead code upstream, same as the curses
+ *     backend). The pasteboard, a separate virtual KEYBOARD and the
+ *     displays are distinct SMG objects with distinct identifiers -
+ *     the pasteboard id is never used as a keyboard id. Because a
+ *     display has ONE cursor but a ts_win has its own, the backend
+ *     tracks row/column and attribute state per window in static
+ *     arrays and converts to SMG's 1-based coordinates at the write.
  *
- *     INPUT IS SMG-ONLY (SMG$READ_KEYSTROKE): the facility has no
- *     non-blocking read, so ts_peek_key sees only this backend's
- *     pushback stack, and the macro replay's type-ahead suppression
- *     degrades - ESC/^U abort a replay at pass boundaries instead of
- *     mid-pass, and keys typed during a replay are read after it
- *     ends. The DEL key needs no peek on VMS: SMG decodes the
- *     terminal's CSI 3~ into SMG$K_TRM_DELETE, so a lone ESC is the
- *     only escape byte ever delivered and the ^K-substitute menu
- *     opens exactly as on a kdch1 terminfo.
+ *     BATCHING. Rendering happens inside a pasteboard update batch:
+ *     SMG$BEGIN_PASTEBOARD_UPDATE defers physical output,
+ *     SMG$END_PASTEBOARD_UPDATE releases it. The batch is opened at
+ *     initialization, every flush closes and re-opens it, and the
+ *     keyboard read runs with batching disabled - the batch is ended
+ *     before blocking for input and re-opened afterwards. The
+ *     batch_active flag changes only after successful SMG calls, so
+ *     a batch is never ended that was never started.
  *
- *     EVERY SMG$K_TRM_* CODE THE TARGET'S SMGTRM.H NAMES must appear
- *     in the_key()'s switch (mapped, or deliberately unmapped) so no
- *     terminator code can masquerade as a character; codes whose
- *     names may not exist in VMS 5.5 headers carry #ifndef fallback
- *     defines like the ULTRIX key codes do in io_curses.c.
+ *     INPUT. SMG$READ_KEYSTROKE on the virtual keyboard returns the
+ *     terminator code of the key struck (a 16-bit value: the SMG$K_
+ *     TRM_* codes for function and editing keys, the character code
+ *     for ordinary and control characters). The DEL key needs no
+ *     escape-sequence peeking: SMG decodes the terminal. A lone ESC
+ *     arrives as the literal 0x1B and opens the ^K-substitute menu
+ *     exactly as on the other platforms. ts_peek_key attempts a
+ *     timed read with a zero-second timeout for the macro replay's
+ *     type-ahead suppression; whether a zero timeout means "return
+ *     immediately" on OpenVMS 5.5 is a hardware-verify item (the
+ *     checklist below) - VMS_SMG_NO_TIMED_PEEK reverts ts_peek_key
+ *     to the pushback stack only.
  *
- *     BUILD (DEC C 6.4, OpenVMS 5.5 - the maintainer builds
+ *     BUILD (DEC C 6.4, OpenVMS 5.5-2 - the maintainer builds
  *     manually): $ CC IO_VMS and the core sources, then
- *         $ LINK TS,IO_VMS,BLOCKS,EDIT,MACRO,COMMAND,FILES,SEARCH,
+ *         $ LINK TS,IO_VMS,BLOCKS,EDIT,MACRO,COMMAND,FILES,SEARCH,-
  *             DATA,HELP,DISPLAY,TS.OPT/OPTIONS
  *     with ts.opt (tree root, travels with the sources) containing
  *         SYS$LIBRARY:SMGSHR.EXE/SHARE
  *     A shareable image CANNOT sit in the LINK input list itself:
  *     the linker parses it as an object module there and rejects it
  *     with illegal-record errors - the options file is the only way.
- *     descrip.h and smgdef.h ship with DEC C, and smgdef.h carries
- *     the SMG$K_TRM_* codes; smgtrm.h does not exist on this install
- *     (hardware-verified). The runtime instrument for SMG trouble is
- *     tests/vmsprobe.c - every SMG step alone, condition values
- *     printed, nothing of TextStar in between.
+ *     descrip.h, smgdef.h and ssdef.h ship with DEC C, and smgdef.h
+ *     carries the SMG$K_TRM_* terminator codes; smgtrm.h does not
+ *     exist on this install (hardware-verified). The runtime
+ *     instrument for SMG trouble is tests/vmsprobe.c - every SMG
+ *     step alone, condition values printed, nothing of TextStar in
+ *     between.
  *
- *     HARDWARE-PASS CHECKLIST (what cannot be verified off the VAX):
- *     - RESOLVED 2026-12-11: smgtrm.h does not exist on the target,
- *       smgdef.h carries the SMG$K_TRM_* codes. Still open: the
- *       promise that terminator codes never overlap 0x00-0xFF (the
- *       the_key() maps by name; a collision would shadow the
- *       WordStar control keys),
- *     - SMG$END_PASTEBOARD_UPDATE: diff-based output (wanted) or a
- *       full repaint (serial-line traffic and flicker on every
- *       keystroke - report back),
- *     - SMG$PUT_CHARS' rendition-set argument (BOLD/REVERSE/
- *       UNDERLINE) - if the argument is ignored on this vintage,
- *       attributes go missing silently; the fallback would map bold
- *       to reverse,
- *     - SMG$RING_BELL's argument (display id vs pasteboard id),
- *     - a lone ESC's delivery timing through SMG's escape decoder,
+ *     REFERENCES. The signatures and semantics follow the OpenVMS
+ *     Screen Management documentation (the maintainer's extracts
+ *     from the OpenVMS 5.5 manual, in particular SMG$CREATE_
+ *     PASTEBOARD with its output-device second argument) and the
+ *     target's smgdef.h; io_curses.c is the behavioral reference.
+ *
+ *     HARDWARE-VERIFY CHECKLIST (what cannot be established off the
+ *     VAX; each item names the observation that resolves it):
+ *     - the terminator-code range: the_key() maps known SMG$K_TRM_*
+ *       codes and passes everything else through; terminator codes
+ *       must never overlap 0x00-0xFF or they would masquerade as
+ *       characters (a collision would shadow the WordStar control
+ *       keys). Observation: a full keypad/PF-key press sweep.
+ *     - SMG$K_TRM_DELETE's meaning: mapped to TS_KEY_BACKSPACE (the
+ *       VT Delete key is a backward delete in TextStar's terms).
+ *       Observation: which key delivers it and what the editor does.
+ *     - rendition exactness: put_chars writes with rendition-set
+ *       only (complement absent); if written cells preserve stale
+ *       attributes instead of taking exactly the requested
+ *       rendition, the complement argument is the fix.
+ *       Observation: bold [EOF], reverse ruler, block highlight.
+ *     - the peek's zero-second timeout: must return immediately
+ *       with no key queued; if it blocks instead, compile with
+ *       VMS_SMG_NO_TIMED_PEEK (ts_peek_key then reports only the
+ *       pushback stack, and macro type-ahead suppression degrades
+ *       to pass-boundary aborts - the documented upstream
+ *       limitation). Observation: a macro replay with keys typed
+ *       mid-replay.
+ *     - physical cursor placement: SMG$SET_CURSOR_ABS must position
+ *       the terminal cursor of the pasted display at update time.
+ *       Observation: the cursor sits in the text after every flush.
+ *     - a lone ESC's delivery timing through SMG's decoder.
+ *       Observation: ESC opens the ESC- menu without delay.
  *     - Ctrl-C/Ctrl-Y alert behavior (no SIGINT semantics; a
  *       SYS$DCLEXH exit handler for the crash-save is the noted
  *       follow-up).
@@ -73,85 +99,59 @@
 #include "ts.h"
 
 /* smgdef.h carries the video rendition flags AND the SMG$K_TRM_*
- * terminator codes on the target (DEC C 6.4, OpenVMS 5.5): there is
- * no smgtrm.h on that install (hardware-verified). */
+ * terminator codes on the target (DEC C 6.4, OpenVMS 5.5-2): there
+ * is no smgtrm.h on that install (hardware-verified). ssdef.h
+ * supplies SS$_NORMAL and SS$_BADPARAM. */
 #include <descrip.h>
 #include <smgdef.h>
+#include <ssdef.h>
 
-/* This file ships its own prototypes for the SMG routines: the
- * calls pass the FULL documented argument list with a literal 0 for
- * every omitted optional argument - an argument list entry of 0
- * means "absent" per the VMS calling convention, and a callee
- * ignores extra entries, so a generous list is safe even where the
- * exact arity is not confirmed. By-reference longword arguments are
- * pointers (int and unsigned long are the same 32-bit longword on
- * the VAX). The first hardware build bound 10 of the then-11 SMG
- * references implicitly and the runtime produced a garbage status -
- * exactly what tests/vmsprobe.c was written to isolate. If a later
- * round switches to DEC C's own <smg$routines.h>, define
- * VMS_SMG_ROUTINES_DECLARED and this block disappears. */
-#ifndef VMS_SMG_ROUTINES_DECLARED
-extern int smg$create_pasteboard (int *, int *, int *,
-	int *, int *, int *, int *);
-extern int smg$create_virtual_display (int *, int *, int *,
-	int *, int *, int *);
-extern int smg$paste_virtual_display (int *, int *, int *, int *);
-extern int smg$delete_virtual_display (int *);
-extern int smg$delete_pasteboard (int *, int *);
-extern int smg$put_chars (int *, struct dsc$descriptor_s *,
-	int *, int *, int *, int *, int *, int *, int *);
-extern int smg$erase_display (int *, int *, int *, int *, int *);
-extern int smg$set_cursor_abs (int *, int *, int *);
-/* The physical flush: OpenVMS 5.5's SMG does not export
- * SMG$UPDATE_DISPLAY (the first hardware build resolved 10 of this
- * file's 11 SMG references and not that one - the routine is a later
- * addition). There the batch is flushed with the BEGIN/END_PASTEBOARD_
- * UPDATE pair; later VMS versions can define VMS_SMG_USE_UPDATE_
- * DISPLAY for the single call. */
-#ifndef VMS_SMG_USE_UPDATE_DISPLAY
-extern int smg$begin_pasteboard_update (int *);
-extern int smg$end_pasteboard_update (int *);
-#else
-extern int smg$update_display (int *);
-#endif
-extern int smg$read_keystroke (int *, unsigned int *,
-	int *, int *, int *, int *, int *, int *, int *, int *);
-extern int smg$ring_bell (int *);
+/* This file ships its own prototypes for the SMG routines: accurate
+ * local declarations with the documented argument lists - trailing
+ * optional arguments are simply omitted from the call, and a literal
+ * 0 argument entry supplies an omitted INTERMEDIATE argument (the
+ * callee receives the supplied argument count, so undocumented
+ * arguments are not passed). Identifiers, dimensions, coordinates
+ * and condition values are unsigned long (32-bit longwords); the
+ * keyboard terminator code is unsigned short (word); string
+ * arguments take character descriptors. Prefer DEC C's own
+ * <smg$routines.h> if the target installation provides it: define
+ * VMS_SMG_USE_DEC_HEADERS and this block disappears. */
+#ifndef VMS_SMG_USE_DEC_HEADERS
+extern int smg$create_pasteboard (unsigned long *,
+	struct dsc$descriptor_s *, unsigned long *, unsigned long *);
+extern int smg$create_virtual_keyboard (unsigned long *);
+extern int smg$create_virtual_display (unsigned long *,
+	unsigned long *, unsigned long *);
+extern int smg$paste_virtual_display (unsigned long *,
+	unsigned long *, unsigned long *, unsigned long *);
+extern int smg$delete_virtual_display (unsigned long *);
+extern int smg$delete_pasteboard (unsigned long *);
+extern int smg$delete_virtual_keyboard (unsigned long *);
+extern int smg$put_chars (unsigned long *, struct dsc$descriptor_s *,
+	unsigned long *, unsigned long *, unsigned long *,
+	unsigned long *, unsigned long *, unsigned long *);
+extern int smg$erase_display (unsigned long *);
+extern int smg$set_cursor_abs (unsigned long *, unsigned long *,
+	unsigned long *);
+extern int smg$begin_pasteboard_update (unsigned long *);
+extern int smg$end_pasteboard_update (unsigned long *);
+extern int smg$read_keystroke (unsigned long *, unsigned short *,
+	struct dsc$descriptor_s *, unsigned long *);
+extern int smg$ring_bell (unsigned long *);
 #endif
 
-/* The editing-key terminator codes may not be in VMS 5.5's SMGTRM.H
- * (the hardware pass verifies). A fallback value can never be
- * produced by the terminal, so the switch case is simply dead until
- * the real header supplies the code - the ULTRIX pattern. */
-#ifndef SMG$K_TRM_E1
-# define SMG$K_TRM_E1 0x7f01
-#endif
-#ifndef SMG$K_TRM_E2
-# define SMG$K_TRM_E2 0x7f02
-#endif
-#ifndef SMG$K_TRM_E3
-# define SMG$K_TRM_E3 0x7f03
-#endif
-#ifndef SMG$K_TRM_E4
-# define SMG$K_TRM_E4 0x7f04
-#endif
-#ifndef SMG$K_TRM_E5
-# define SMG$K_TRM_E5 0x7f05
-#endif
-#ifndef SMG$K_TRM_E6
-# define SMG$K_TRM_E6 0x7f06
-#endif
-#ifndef SMG$K_TRM_DELETE
-# define SMG$K_TRM_DELETE 0x7f07
-#endif
-
-static int dsp[TS_WIN_COUNT];	/* SMG virtual display ids	*/
+static unsigned long dsp[TS_WIN_COUNT];	/* virtual display ids	*/
 static int have[TS_WIN_COUNT];	/* the window is writable	*/
 static int wrow[TS_WIN_COUNT];	/* tracked cursor, 0-based	*/
 static int wcol[TS_WIN_COUNT];	/*   "      "      "       "	*/
 static unsigned wattr[TS_WIN_COUNT];	/* attr state per window */
 
-static int pbid = 0;		/* the pasteboard id		*/
+static unsigned long pbid = 0;	/* the pasteboard id		*/
+static unsigned long kbid = 0;	/* the virtual keyboard id	*/
+static int pb_ok = 0;		/* the pasteboard was created	*/
+static int kbd_ok = 0;		/* the keyboard was created	*/
+static int batch_active = 0;	/* an update batch is open	*/
 
 /* The pushback stack served by ts_read_key/ts_peek_key (the ULTRIX
  * ungetch shim's pattern, at the io layer). ts_peek_key CONSUMES -
@@ -164,11 +164,14 @@ int	TS_COLS = 80;			/* The terminal's width  */
 int	TS_LINES = 24;			/*   and height          */
 
 static int the_display (int w);
-static int the_rend (unsigned attr);
+static unsigned long the_rend (unsigned attr);
+static void the_fatal (char *what, unsigned long status);
+static void batch_begin (void);
+static void batch_end (void);
 static void put_text (int w, char *s, int len, unsigned attr);
 static void place_cursor (int w);
-static void the_output (void);
-static void the_create (int w, int rows, int cols, int srow, int scol);
+static unsigned long the_create (int w, int rows, int cols,
+	int srow, int scol);
 static int the_key (int k);
 
 /* #######################################################################
@@ -191,7 +194,7 @@ static int the_display (int w)
 	return (w);
 }
 /* #######################################################################
- * static int the_rend (unsigned attr)
+ * static unsigned long the_rend (unsigned attr)
  * purpose:
  *     Map the core's TS_ATTR_* bits onto SMG's video rendition bits.
  * returns:
@@ -202,9 +205,9 @@ static int the_display (int w)
  *     SMG$M_BLINK exists but has no TS_ATTR_* counterpart - the
  *     editor is monochrome by design.
  * ####################################################################### */
-static int the_rend (unsigned attr)
+static unsigned long the_rend (unsigned attr)
 {
-	int	r;
+	unsigned long	r;
 
 	r = 0;
 	if (attr & TS_ATTR_BOLD)
@@ -222,6 +225,91 @@ static int the_rend (unsigned attr)
 	return (r);
 }
 /* #######################################################################
+ * static void the_fatal (char *what, unsigned long status)
+ * purpose:
+ *     Report a fatal SMG failure and terminate: the terminal is
+ *     released FIRST (ts_term_done is idempotent and restores the
+ *     terminal state), so the diagnostics print on a terminal SMG no
+ *     longer owns, and the process exits with the SMG condition
+ *     value itself - an actual VMS failure condition, not a small
+ *     integer.
+ * returns:
+ *     Does not return.
+ * parameters:
+ *     char *what: the failing step (the routine and the object).
+ *     unsigned long status: the SMG condition value.
+ * notes:
+ *     exit() hands the condition value to DCL, which can print the
+ *     matching message text. Avoids recursive cleanup: ts_term_done
+ *     ignores individual SMG failures during teardown.
+ * ####################################################################### */
+static void the_fatal (char *what, unsigned long status)
+{
+	ts_term_done ();
+	fprintf (stderr, "TextStar: %s failed, SMG status = %08X\n",
+		what, (unsigned int) status);
+	exit ((int) status);
+}
+/* #######################################################################
+ * static void batch_begin (void)
+ * purpose:
+ *     Open a pasteboard update batch: physical output is deferred
+ *     until the matching batch_end(). Rendering always runs inside a
+ *     batch so the terminal is not rewritten per character or cell.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Nested calls are ignored, and the tracked state changes only
+ *     after a successful SMG call - a batch is never marked open
+ *     that SMG did not open.
+ * ####################################################################### */
+static void batch_begin (void)
+{
+	unsigned long	status;
+
+	if (batch_active || !pb_ok)
+	{
+		return;
+	}
+	status = smg$begin_pasteboard_update (&pbid);
+	if (!(status & 1))
+	{
+		return;
+	}
+	batch_active = 1;
+}
+/* #######################################################################
+ * static void batch_end (void)
+ * purpose:
+ *     Close the open update batch: the accumulated physical output
+ *     (the cell diffs) is written to the terminal.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Never ends a batch that was not successfully started. The
+ *     tracked state clears only after a successful SMG call; a
+ *     failing end is retried by the next flush.
+ * ####################################################################### */
+static void batch_end (void)
+{
+	unsigned long	status;
+
+	if (!batch_active)
+	{
+		return;
+	}
+	status = smg$end_pasteboard_update (&pbid);
+	if (!(status & 1))
+	{
+		return;
+	}
+	batch_active = 0;
+}
+/* #######################################################################
  * static void put_text (int w, char *s, int len, unsigned attr)
  * purpose:
  *     The one cell writer: paint len bytes at the window's tracked
@@ -236,22 +324,29 @@ static int the_rend (unsigned attr)
  *     int len: the byte count (clipped to the display's width).
  *     unsigned attr: the TS_ATTR_* bits to wear.
  * notes:
- *     The descriptor is a reused static: SMG copies the text
- *     synchronously inside the call. The write is clipped at the
- *     right edge (no wrap - the editor's geometry never wraps); the
- *     SMG status is left unchecked like a curses waddch's.
+ *     The descriptor carries the length; SMG$PUT_CHARS receives the
+ *     start row/column, an absent flags argument (no wrapping - the
+ *     editor's geometry never wraps and the write is clipped at the
+ *     right edge here), the rendition-set for the requested
+ *     rendition, and absent rendition-complement/character-set. The
+ *     tracked cursor advances only after a successful write.
  * ####################################################################### */
 static void put_text (int w, char *s, int len, unsigned attr)
 {
 	static struct dsc$descriptor_s d;
-	int	rend;
-	int	row;
-	int	col;
+	unsigned long	status;
+	unsigned long	rend;
+	unsigned long	row;
+	unsigned long	col;
 	int	avail;
 
 	if (!have[w] || len <= 0)
 	{
 		return;
+	}
+	if (wrow[w] < 0)
+	{
+		wrow[w] = 0;
 	}
 	if (wcol[w] < 0)
 	{
@@ -270,18 +365,22 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	d.dsc$b_dtype = DSC$K_DTYPE_T;
 	d.dsc$b_class = DSC$K_CLASS_S;
 	d.dsc$a_pointer = s;
-	row = wrow[w] + 1;			/* SMG counts from 1 */
-	col = wcol[w] + 1;
+	row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
+	col = (unsigned long) (wcol[w] + 1);
 	rend = the_rend (attr);
-	smg$put_chars (&dsp[the_display (w)], &d, &len, &row, &col, 0,
-		&rend, 0, 0);
+	status = smg$put_chars (&dsp[the_display (w)], &d, &row, &col,
+		0, &rend, 0, 0);
+	if (!(status & 1))
+	{
+		return;				/* no cursor advance after a failure */
+	}
 	wcol[w] += len;
 }
 /* #######################################################################
  * static void place_cursor (int w)
  * purpose:
  *     Make window w the owner of the physical cursor (at its tracked
- *     position) for the next pasteboard update - the leaveok
+ *     position) for the next pasteboard output - the leaveok
  *     contract in backend form.
  * returns:
  *     Nothing.
@@ -290,13 +389,15 @@ static void put_text (int w, char *s, int len, unsigned attr)
  * notes:
  *     The status and ruler windows NEVER own the cursor (their
  *     refreshes must not move it - the flicker fix); the edit and
- *     prompt windows are editing surfaces and do. SMG has no cursor
- *     travel during cell writes, so nothing else is needed.
+ *     prompt windows are editing surfaces and do. The coordinates
+ *     are clamped into the edit display: a logical cursor standing
+ *     immediately beyond the last column must not produce an
+ *     invalid SMG row/column.
  * ####################################################################### */
 static void place_cursor (int w)
 {
-	int	row;
-	int	col;
+	unsigned long	row;
+	unsigned long	col;
 
 	if (w == TS_WIN_STATUS || w == TS_WIN_RULER)
 	{
@@ -306,123 +407,151 @@ static void place_cursor (int w)
 	{
 		return;
 	}
-	row = wrow[w] + 1;			/* SMG counts from 1 */
-	col = wcol[w] + 1;
-	smg$set_cursor_abs (&dsp[the_display (w)], &row, &col);
+	row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
+	col = (unsigned long) (wcol[w] + 1);
+	if (row < 1)
+	{
+		row = 1;
+	}
+	if (row > (unsigned long) editlines)
+	{
+		row = (unsigned long) editlines;
+	}
+	if (col < 1)
+	{
+		col = 1;
+	}
+	if (col > (unsigned long) TS_COLS)
+	{
+		col = (unsigned long) TS_COLS;
+	}
+	smg$set_cursor_abs (&dsp[TS_WIN_EDIT], &row, &col);
 }
 /* #######################################################################
- * static void the_output (void)
+ * static unsigned long the_create (int w, int rows, int cols,
+ *     int srow, int scol)
  * purpose:
- *     The physical flush: output the batched pasteboard changes and
- *     start the next batch (SMG$UPDATE_DISPLAY on later VMS).
+ *     Create window w's virtual display (rows x cols), paste it at
+ *     the screen position, and reset the window's tracked cursor and
+ *     attribute state. A window is marked available only after BOTH
+ *     steps succeeded.
  * returns:
- *     Nothing.
- * parameters:
- *     None.
- * notes:
- *     On OpenVMS 5.5 SMG$END_PASTEBOARD_UPDATE outputs what changed
- *     since the matching SMG$BEGIN_PASTEBOARD_UPDATE, and BEGIN re-
- *     arms the deferral - together the 5.5 form of the later
- *     SMG$UPDATE_DISPLAY. The hardware pass verifies that the END is
- *     diff-based (a full repaint would show as serial-line traffic
- *     and flicker on every keystroke).
- * ####################################################################### */
-static void the_output (void)
-{
-#ifdef VMS_SMG_USE_UPDATE_DISPLAY
-	smg$update_display (&pbid);
-#else
-	smg$end_pasteboard_update (&pbid);
-	smg$begin_pasteboard_update (&pbid);
-#endif
-}
-/* #######################################################################
- * static void the_create (int w, int rows, int cols, int srow, int scol)
- * purpose:
- *     Create window w's virtual display (rows x cols) and paste it
- *     at screen row srow, column scol; reset the window's tracked
- *     cursor and attribute state.
- * returns:
- *     Nothing.
+ *     The SMG condition value of the first failing call, SS$_NORMAL
+ *     on success.
  * parameters:
  *     int w: the ts_win window.
  *     int rows, int cols: the display's size.
  *     int srow, int scol: the paste position (0-based screen
  *         coordinates, converted here).
  * notes:
- *     A failed create leaves have[w] clear, so every write into the
- *     window no-ops - the main() width check reports the terminal
- *     problem anyway.
+ *     On a failed paste the successfully created but unpasted
+ *     display is deleted again, so no orphan display survives. A
+ *     failure leaves have[w] clear: every write into the window
+ *     no-ops until the caller handles the condition.
  * ####################################################################### */
-static void the_create (int w, int rows, int cols, int srow, int scol)
+static unsigned long the_create (int w, int rows, int cols,
+	int srow, int scol)
 {
-	int	d;
-	int	prow;
-	int	pcol;
-	int	status;
+	unsigned long	d;
+	unsigned long	r;
+	unsigned long	c;
+	unsigned long	pr;
+	unsigned long	pc;
+	unsigned long	status;
 
-	prow = srow + 1;			/* SMG counts from 1 */
-	pcol = scol + 1;
-	status = smg$create_virtual_display (&rows, &cols, &d, 0, 0, 0);
+	if (rows < 1 || cols < 1 || srow < 0 || scol < 0)
+	{
+		return (SS$_BADPARAM);
+	}
+	r = (unsigned long) rows;
+	c = (unsigned long) cols;
+	pr = (unsigned long) (srow + 1);	/* SMG counts from 1 */
+	pc = (unsigned long) (scol + 1);
+	status = smg$create_virtual_display (&r, &c, &d);
 	if (!(status & 1))
 	{
-		return;
+		return (status);
+	}
+	status = smg$paste_virtual_display (&d, &pbid, &pr, &pc);
+	if (!(status & 1))
+	{
+		smg$delete_virtual_display (&d);	/* no orphan displays */
+		return (status);
 	}
 	dsp[w] = d;
-	smg$paste_virtual_display (&d, &pbid, &prow, &pcol);
 	have[w] = 1;
 	wrow[w] = 0;
 	wcol[w] = 0;
 	wattr[w] = TS_ATTR_NORMAL;
+	return (SS$_NORMAL);
 }
 /* #######################################################################
  * void ts_term_init (void)
  * purpose:
- *     Bring the terminal up: the SMG pasteboard, the three virtual
+ *     Bring the terminal up: the SMG pasteboard (its size defines
+ *     TS_COLS/TS_LINES), a virtual keyboard, the three virtual
  *     displays (status, ruler, edit - the prompt shares the edit
- *     display's first row), and the no-flicker cursor contract for
- *     the status and ruler windows.
+ *     display's first row), and the update batch that defers
+ *     physical output during rendering.
  * returns:
  *     Nothing.
  * parameters:
  *     None.
  * notes:
  *     Reads helplines (the help overlay's height) and writes
- *     editlines and TS_COLS/TS_LINES. The caller checks TS_COLS
- *     against its minimum afterwards. A dead pasteboard exits with a
- *     message - initscr()'s precedent; there is nothing to edit on.
+ *     editlines and TS_COLS/TS_LINES. main() performs the
+ *     80-column check after this returns; this function validates
+ *     that the remaining edit geometry is usable. Every failure
+ *     releases what was created (ts_term_done is idempotent),
+ *     reports the routine and condition value on the restored
+ *     terminal, and exits with the condition value itself.
  * ####################################################################### */
 void ts_term_init (void)
 {
-	int	rows;
-	int	cols;
-	int	status;
+	unsigned long	rows;
+	unsigned long	cols;
+	unsigned long	status;
 
 	rows = 0;
 	cols = 0;
-	status = smg$create_pasteboard (&pbid, &rows, &cols, 0, 0, 0, 0);
-	if (!(status & 1) || rows < 1 || cols < 1)
+	status = smg$create_pasteboard (&pbid, 0, &rows, &cols);
+	if (!(status & 1))
 	{
-		fprintf (stderr, "TextStar: cannot set up the terminal (SMG pasteboard).\n");
-		fprintf (stderr, "TextStar: SMG status = %08X, size = %dx%d\n",
-			(unsigned int) status, rows, cols);
-		exit (1);
+		the_fatal ("smg$create_pasteboard", status);
 	}
-
-	TS_COLS = cols;
-	TS_LINES = rows;
-
+	pb_ok = 1;
+	TS_COLS = (int) cols;
+	TS_LINES = (int) rows;
 	editlines = TS_LINES - helplines - 2;	/* Status line + ruler on top */
-
-#ifndef VMS_SMG_USE_UPDATE_DISPLAY
-	smg$begin_pasteboard_update (&pbid);	/* Defer physical output -
-						 * the flush is the_output() */
-#endif
+	if (editlines < 1)
+	{
+		the_fatal ("terminal geometry (edit window)", SS$_BADPARAM);
+	}
+	batch_begin ();
+	status = smg$create_virtual_keyboard (&kbid);
+	if (!(status & 1))
+	{
+		the_fatal ("smg$create_virtual_keyboard", status);
+	}
+	kbd_ok = 1;
 
 	/* Set up the windows: */
-	the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0);		/* Top line */
-	the_create (TS_WIN_RULER, 1, TS_COLS, 1, 0);		/* Tab ruler */
-	the_create (TS_WIN_EDIT, editlines, TS_COLS, helplines + 2, 0);
+	status = the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0);
+	if (!(status & 1))
+	{
+		the_fatal ("smg$create_virtual_display (status line)", status);
+	}
+	status = the_create (TS_WIN_RULER, 1, TS_COLS, 1, 0);
+	if (!(status & 1))
+	{
+		the_fatal ("smg$create_virtual_display (tab ruler)", status);
+	}
+	status = the_create (TS_WIN_EDIT, editlines, TS_COLS,
+		helplines + 2, 0);
+	if (!(status & 1))
+	{
+		the_fatal ("smg$create_virtual_display (edit window)", status);
+	}
 	/* The prompt overlaps the edit window's first row: it shares
 	 * the edit display and keeps only its own cursor state. */
 	have[TS_WIN_PROMPT] = 1;
@@ -446,19 +575,29 @@ void ts_term_init (void)
  * parameters:
  *     None.
  * notes:
- *     Reads helplines, writes editlines.
+ *     Reads helplines, writes editlines. On a failed recreation the
+ *     edit and prompt windows stay marked unavailable (their writes
+ *     no-op) instead of running against a deleted display.
  * ####################################################################### */
 void ts_term_layout (void)
 {
+	unsigned long	status;
+
 	if (!have[TS_WIN_EDIT])
 	{
 		return;
 	}
 	smg$delete_virtual_display (&dsp[TS_WIN_EDIT]);
+	dsp[TS_WIN_EDIT] = 0;
 	have[TS_WIN_EDIT] = 0;
 	have[TS_WIN_PROMPT] = 0;
 	editlines = TS_LINES - helplines - 2;	/* Status line + ruler on top */
-	the_create (TS_WIN_EDIT, editlines, TS_COLS, helplines + 2, 0);
+	status = the_create (TS_WIN_EDIT, editlines, TS_COLS,
+		helplines + 2, 0);
+	if (!(status & 1))
+	{
+		return;
+	}
 	have[TS_WIN_PROMPT] = 1;
 	wrow[TS_WIN_PROMPT] = 0;
 	wcol[TS_WIN_PROMPT] = 0;
@@ -467,19 +606,27 @@ void ts_term_layout (void)
 /* #######################################################################
  * void ts_term_done (void)
  * purpose:
- *     Give the terminal back: the displays out, the pasteboard out
- *     (SMG restores the terminal it saved at create). Used by the
- *     normal quit paths and by the error and signal handlers (which
- *     run after this and must not paint).
+ *     Give the terminal back: close any open update batch, delete
+ *     each owned virtual display exactly once, delete the virtual
+ *     keyboard, delete the pasteboard (SMG restores the terminal
+ *     state it saved at creation), and clear the pushback stack.
  * returns:
  *     Nothing.
  * parameters:
  *     None.
+ * notes:
+ *     Safe to call after successful, partially successful and failed
+ *     initialization, and more than once: ownership is tracked
+ *     explicitly and every identifier is cleared after its delete.
+ *     Individual SMG failures during teardown are ignored (best
+ *     effort) - a failing cleanup must not recurse or preempt the
+ *     remaining releases.
  * ####################################################################### */
 void ts_term_done (void)
 {
 	int	i;
 
+	batch_end ();
 	for (i = 0; i < TS_WIN_COUNT; i++)
 	{
 		if (have[i] && the_display (i) == i && dsp[i] != 0)
@@ -489,14 +636,19 @@ void ts_term_done (void)
 		}
 		have[i] = 0;
 	}
-	if (pbid != 0)
+	if (kbd_ok)
 	{
-#ifndef VMS_SMG_USE_UPDATE_DISPLAY
-		smg$end_pasteboard_update (&pbid);	/* close any open batch */
-#endif
-		smg$delete_pasteboard (&pbid, 0);
+		smg$delete_virtual_keyboard (&kbid);
+		kbd_ok = 0;
+		kbid = 0;
+	}
+	if (pb_ok)
+	{
+		smg$delete_pasteboard (&pbid);
+		pb_ok = 0;
 		pbid = 0;
 	}
+	pcount = 0;				/* the pushback dies too */
 }
 /* #######################################################################
  * void ts_set_cursor (int w, int row, int col)
@@ -624,34 +776,40 @@ void ts_put_cell (int w, int ch, unsigned attr)
  * parameters:
  *     int w: the ts_win window.
  * notes:
- *     Painted as blanks (display.c's own workaround for older
- *     curses) instead of SMG$ERASE_DISPLAY's bounding rectangle:
- *     blanks use only the one SMG primitive whose signature is
- *     certain, and SMG's cell diff makes no-op blanks free on the
- *     wire.
+ *     Painted as blanks in chunks (display.c's own workaround for
+ *     older curses): only the proven SMG$PUT_CHARS call is used, and
+ *     chunking keeps the operation working for any terminal width
+ *     without a fixed-size cap. SMG's cell diff makes no-op blanks
+ *     free on the wire.
  * ####################################################################### */
 void ts_clrtoeol (int w)
 {
-	static char run[512];
+	static char run[128];
 	int	col;
 	int	n;
+	int	chunk;
 
 	if (!have[w])
 	{
 		return;
+	}
+	if (wcol[w] < 0)
+	{
+		wcol[w] = 0;
 	}
 	n = TS_COLS - wcol[w];
 	if (n <= 0)
 	{
 		return;
 	}
-	if (n > (int) sizeof (run))
-	{
-		n = (int) sizeof (run);
-	}
-	memset (run, ' ', n);
 	col = wcol[w];
-	put_text (w, run, n, TS_ATTR_NORMAL);
+	while (n > 0)
+	{
+		chunk = (n > (int) sizeof (run)) ? (int) sizeof (run) : n;
+		memset (run, ' ', chunk);
+		put_text (w, run, chunk, TS_ATTR_NORMAL);
+		n -= chunk;
+	}
 	wcol[w] = col;			/* clrtoeol does not move the cursor */
 }
 /* #######################################################################
@@ -664,7 +822,8 @@ void ts_clrtoeol (int w)
  *     int w: the ts_win window.
  * notes:
  *     The prompt window is one row of a shared display, so it erases
- *     as blanks instead of a whole-display erase.
+ *     as blanks instead of a whole-display erase - erasing the
+ *     prompt must not erase the edit window's text.
  * ####################################################################### */
 void ts_erase (int w)
 {
@@ -682,7 +841,7 @@ void ts_erase (int w)
 		wcol[w] = col;
 		return;
 	}
-	smg$erase_display (&dsp[w], 0, 0, 0, 0);
+	smg$erase_display (&dsp[w]);
 }
 /* #######################################################################
  * void ts_rule (int w, unsigned attr)
@@ -695,14 +854,35 @@ void ts_erase (int w)
  * parameters:
  *     int w: the ts_win window.
  *     unsigned attr: the attribute bits.
+ * notes:
+ *     One put_text per chunk of dashes instead of one SMG call per
+ *     character.
  * ####################################################################### */
 void ts_rule (int w, unsigned attr)
 {
+	static char run[128];
+	int	n;
+	int	chunk;
 	int	i;
 
-	for (i = 0; i < TS_COLS; i++)
+	if (!have[w])
 	{
-		ts_put_cell (w, '-', attr);
+		return;
+	}
+	if (wcol[w] < 0)
+	{
+		wcol[w] = 0;
+	}
+	n = TS_COLS - wcol[w];
+	while (n > 0)
+	{
+		chunk = (n > (int) sizeof (run)) ? (int) sizeof (run) : n;
+		for (i = 0; i < chunk; i++)
+		{
+			run[i] = '-';
+		}
+		put_text (w, run, chunk, attr);
+		n -= chunk;
 	}
 }
 /* #######################################################################
@@ -749,8 +929,8 @@ void ts_touch (int w)
  * parameters:
  *     int w: the ts_win window.
  * notes:
- *     No-op on SMG: virtual display writes are always virtual, the
- *     pasteboard update happens once at ts_flush/ts_read_key.
+ *     No-op on SMG: virtual display writes are always virtual; the
+ *     physical output happens once, when the update batch is ended.
  * ####################################################################### */
 void ts_update (int w)
 {
@@ -759,7 +939,7 @@ void ts_update (int w)
 /* #######################################################################
  * void ts_flush (void)
  * purpose:
- *     One physical update for everything queued: cell diffs are
+ *     One physical update for everything queued: the cell diffs are
  *     written and the terminal cursor ends at the edit window's
  *     cursor position.
  * returns:
@@ -767,15 +947,17 @@ void ts_update (int w)
  * parameters:
  *     None.
  * notes:
- *     SMG's pasteboard output is diff-based (its whole design point
- *     on 9600-baud VTs), so the flicker/speed architecture holds
- *     without the curses leaveok/idlok machinery - the hardware pass
- *     verifies the batch END behaves that way on 5.5.
+ *     Ends the update batch (which writes the diffs) and re-opens
+ *     it, so rendering stays deferred after the flush. SMG's
+ *     pasteboard output is diff-based (its whole design point on
+ *     9600-baud VTs), so the flicker/speed architecture holds
+ *     without the curses leaveok/idlok machinery.
  * ####################################################################### */
 void ts_flush (void)
 {
 	place_cursor (TS_WIN_EDIT);
-	the_output ();
+	batch_end ();
+	batch_begin ();
 }
 /* #######################################################################
  * void ts_refresh (int w)
@@ -793,7 +975,8 @@ void ts_flush (void)
 void ts_refresh (int w)
 {
 	place_cursor (w);
-	the_output ();
+	batch_end ();
+	batch_begin ();
 }
 /* #######################################################################
  * void ts_scroll_ok (int w, int on)
@@ -856,33 +1039,37 @@ void ts_insert_line (int w)
 /* #######################################################################
  * int ts_read_key (int w)
  * purpose:
- *     Read one key: blocking; the extended codes are translated to
- *     TS_KEY_*, 0x00-0xFF pass through as characters. Reading
- *     refreshes w if it is changed (the curses contract).
+ *     Read one key from the virtual keyboard: blocking; the extended
+ *     codes are translated to TS_KEY_*, 0x00-0xFF pass through as
+ *     characters. Reading completes the pending physical output
+ *     first (the curses contract: reading refreshes w).
  * returns:
  *     The key code (a character or a TS_KEY_*), or -1 on a failed
  *     read (the curses ERR pass-through; the caller beeps).
  * parameters:
  *     int w: the ts_win window (its refresh is the point).
  * notes:
- *     The pushback stack is served first (the ULTRIX pattern).
- *     smg$read_keystroke's terminator code is documented as word
- *     unsigned - it lands in a pre-zeroed longword here, which is
- *     safe under either size convention.
+ *     The pushback stack is served first (the ULTRIX pattern). The
+ *     batch is ended before the read (the keyboard path runs with
+ *     batching disabled) and re-opened afterwards, so rendering
+ *     stays deferred once the read returns. The terminator code is
+ *     a 16-bit value; the blocking read omits the prompt and
+ *     timeout arguments.
  * ####################################################################### */
 int ts_read_key (int w)
 {
-	unsigned int term;
-	int	status;
+	unsigned short	term;
+	unsigned long	status;
 
 	if (pcount > 0)
 	{
 		return (pstack[--pcount]);
 	}
 	place_cursor (w);
-	the_output ();
+	batch_end ();
 	term = 0;
-	status = smg$read_keystroke (&pbid, &term, 0, 0, 0, 0, 0, 0, 0, 0);
+	status = smg$read_keystroke (&kbid, &term, 0, 0);
+	batch_begin ();
 	if (!(status & 1))
 	{
 		return (-1);
@@ -900,20 +1087,50 @@ int ts_read_key (int w)
  * parameters:
  *     None.
  * notes:
- *     SMG has no non-blocking read, so only the pushback stack is
- *     visible: terminal type-ahead cannot be peeked. The macro
- *     replay's type-ahead suppression degrades accordingly (see the
- *     file header); key_scan's ESC probe is unaffected - SMG never
- *     delivers escape-sequence tails, so a lone ESC peeks -1 and the
- *     menu opens.
+ *     The pushback stack is served first (consuming - key_scan's ESC
+ *     probe and macro_drain's drain loop rely on that). Beyond it a
+ *     timed keyboard read with a zero-second timeout polls the
+ *     terminal: a queued key is read and translated (preserving the
+ *     input order, purging nothing), a timeout and any SMG failure
+ *     surface as -1. Whether a zero timeout returns immediately on
+ *     OpenVMS 5.5 is a hardware-verify item (the file header's
+ *     checklist): if it blocks, compile with VMS_SMG_NO_TIMED_PEEK -
+ *     ts_peek_key then reports only the pushback stack, and macro
+ *     type-ahead suppression degrades to pass-boundary aborts (the
+ *     documented upstream limitation).
  * ####################################################################### */
 int ts_peek_key (void)
 {
+	unsigned short	term;
+	unsigned long	timeout;
+	unsigned long	status;
+
 	if (pcount > 0)
 	{
 		return (pstack[--pcount]);
 	}
+#ifndef VMS_SMG_NO_TIMED_PEEK
+	if (!kbd_ok)
+	{
+		return (-1);
+	}
+	term = 0;
+	timeout = 0;
+	status = smg$read_keystroke (&kbid, &term, 0, &timeout);
+	if (!(status & 1))
+	{
+		return (-1);		/* the timeout, or a real failure */
+	}
+#ifdef SMG$K_TRM_TIMEOUT
+	if (term == SMG$K_TRM_TIMEOUT)
+	{
+		return (-1);		/* the timed read's own timeout code */
+	}
+#endif
+	return (the_key ((int) term));
+#else
 	return (-1);
+#endif
 }
 /* #######################################################################
  * void ts_unread_key (int k)
@@ -946,8 +1163,8 @@ void ts_unread_key (int k)
  * parameters:
  *     None.
  * notes:
- *     Takes the edit display's id (SMG rings the bell of the
- *     display's pasteboard) - a hardware-pass checklist item.
+ *     Takes the edit display's identifier: SMG$RING_BELL rings the
+ *     bell of the terminal the display is pasted on.
  * ####################################################################### */
 void ts_beep (void)
 {
@@ -967,10 +1184,12 @@ void ts_beep (void)
  * parameters:
  *     int on: 1 = visible, 0 = hidden.
  * notes:
- *     No-op on SMG: the cursor moves only at our explicit
- *     set-cursor calls (place_cursor), so there is no travel during
- *     writes to hide - the flicker architecture holds structurally,
- *     like DEC curses' missing curs_set on ULTRIX.
+ *     No-op: SMG$SET_CURSOR_MODE exists in the documentation, but
+ *     its availability and exact semantics on OpenVMS 5.5 are
+ *     unverified, and the flicker architecture does not need it -
+ *     SMG moves the physical cursor only at our explicit
+ *     set-cursor calls, so there is no travel during writes. The
+ *     hardware pass can revisit this against the target's smgdef.h.
  * ####################################################################### */
 void ts_cursor_visible (int on)
 {
@@ -993,18 +1212,26 @@ char * ts_term_name (void)
 /* #######################################################################
  * static int the_key (int k)
  * purpose:
- *     Translate a backend key code into the core's TS_KEY_*
- *     vocabulary; 0x00-0xFF pass through as literal characters.
+ *     Translate a keyboard terminator code into the core's TS_KEY_*
+ *     vocabulary; ordinary and control characters (0x00-0xFF) pass
+ *     through as literal characters.
  * returns:
  *     The TS_KEY_* code or the literal character.
  * parameters:
- *     int k: the backend key code.
+ *     int k: the keyboard terminator code.
  * notes:
- *     Every SMG$K_TRM_* code the target's SMGTRM.H names must
- *     appear here (mapped or deliberately unmapped) so no terminator
- *     code can masquerade as a character; the terminator codes are
- *     required never to overlap 0x00-0xFF - a hardware-pass
- *     checklist item. -1 (nothing waiting) passes through as -1.
+ *     The editing keys map by their documented meanings: Find
+ *     (E1) is Home, Insert Here (E2) is Insert-char, Remove (E3) is
+ *     the forward delete, Select (E4) is End, Prev/Next Screen
+ *     (E5/E6) are PgUp/PgDn. SMG$K_TRM_DELETE is mapped to the
+ *     BACKSPACE path (the VT Delete key is a backward delete in
+ *     TextStar's terms) under conditional compilation - its exact
+ *     meaning on the target is a hardware-verify item. Unsupported
+ *     terminator codes (PF keys, keypad digits, ...) pass through
+ *     unchanged: the core's key_scan rejects every code above 0xFF
+ *     with a beep, so no terminator code can masquerade as a
+ *     printable character or a WordStar control command. A -1 (a
+ *     failed read) passes through as -1.
  * ####################################################################### */
 static int the_key (int k)
 {
@@ -1017,28 +1244,13 @@ static int the_key (int k)
 	case SMG$K_TRM_E1:		return (TS_KEY_HOME);	/* Find	  */
 	case SMG$K_TRM_E2:		return (TS_KEY_IC);	/* Ins Here */
 	case SMG$K_TRM_E3:		return (TS_KEY_DC);	/* Remove	  */
-	case SMG$K_TRM_DELETE:	return (TS_KEY_DC);	/* the x] key */
 	case SMG$K_TRM_E4:		return (TS_KEY_END);	/* Select  */
 	case SMG$K_TRM_E5:		return (TS_KEY_PPAGE);	/* Prev Scr */
 	case SMG$K_TRM_E6:		return (TS_KEY_NPAGE);	/* Next Scr */
-	case SMG$K_TRM_ENTER:	return (TS_KEY_ENTER);
-	case SMG$K_TRM_PF1:		/* PF keys, keypad, comma/minus/   */
-	case SMG$K_TRM_PF2:		/* period: no WordStar meaning -   */
-	case SMG$K_TRM_PF3:		/* deliberately unmapped, the      */
-	case SMG$K_TRM_PF4:		/* caller's key_err beeps.	   */
-	case SMG$K_TRM_KP0:
-	case SMG$K_TRM_KP1:
-	case SMG$K_TRM_KP2:
-	case SMG$K_TRM_KP3:
-	case SMG$K_TRM_KP4:
-	case SMG$K_TRM_KP5:
-	case SMG$K_TRM_KP6:
-	case SMG$K_TRM_KP7:
-	case SMG$K_TRM_KP8:
-	case SMG$K_TRM_KP9:
-	case SMG$K_TRM_COMMA:
-	case SMG$K_TRM_MINUS:
-	case SMG$K_TRM_PERIOD:	return (k);
+	case SMG$K_TRM_ENTER:	return (TS_KEY_ENTER);	/* keypad   */
+#ifdef SMG$K_TRM_DELETE
+	case SMG$K_TRM_DELETE:	return (TS_KEY_BACKSPACE);
+#endif
 	}
 	return (k);
 }

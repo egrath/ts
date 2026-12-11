@@ -8,78 +8,86 @@
 
 #include "descrip.h"
 
-int smg$create_pasteboard (int *pb, int *rows, int *cols, int *flags,
-	int *termtype, int *kbd, int *name)
+int smg$create_pasteboard (unsigned long *pb,
+	struct dsc$descriptor_s *dev, unsigned long *rows,
+	unsigned long *cols)
 {
-	*pb = 1;
+	*pb = 0;
 	*rows = 24;
 	*cols = 80;
 	return (1);
 }
 
-int smg$create_virtual_display (int *rows, int *cols, int *id,
-	int *dispattr, int *videoattr, int *charattr)
+int smg$create_virtual_keyboard (unsigned long *kbd)
+{
+	*kbd = 1;
+	return (1);
+}
+
+int smg$create_virtual_display (unsigned long *rows, unsigned long *cols,
+	unsigned long *id)
 {
 	*id = 1;
 	return (1);
 }
 
-int smg$paste_virtual_display (int *id, int *pb, int *row, int *col)
+int smg$paste_virtual_display (unsigned long *id, unsigned long *pb,
+	unsigned long *row, unsigned long *col)
 {
 	return (1);
 }
 
-int smg$delete_virtual_display (int *id)
+int smg$delete_virtual_display (unsigned long *id)
 {
 	return (1);
 }
 
-int smg$delete_pasteboard (int *pb, int *flags)
+int smg$delete_pasteboard (unsigned long *pb)
 {
 	return (1);
 }
 
-int smg$put_chars (int *id, struct dsc$descriptor_s *text,
-	int *len, int *row, int *col, int *flags, int *rend,
-	int *complement, int *charset)
+int smg$delete_virtual_keyboard (unsigned long *kbd)
 {
 	return (1);
 }
 
-int smg$erase_display (int *id, int *srow, int *scol,
-	int *erow, int *ecol)
+int smg$put_chars (unsigned long *id, struct dsc$descriptor_s *text,
+	unsigned long *row, unsigned long *col, unsigned long *flags,
+	unsigned long *rend, unsigned long *complement,
+	unsigned long *charset)
 {
 	return (1);
 }
 
-int smg$set_cursor_abs (int *id, int *row, int *col)
+int smg$erase_display (unsigned long *id)
 {
 	return (1);
 }
 
-int smg$begin_pasteboard_update (int *pb)
+int smg$set_cursor_abs (unsigned long *id, unsigned long *row,
+	unsigned long *col)
 {
 	return (1);
 }
 
-int smg$end_pasteboard_update (int *pb)
+int smg$begin_pasteboard_update (unsigned long *pb)
 {
 	return (1);
 }
 
-int smg$update_display (int *pb)
+int smg$end_pasteboard_update (unsigned long *pb)
 {
 	return (1);
 }
 
-int smg$read_keystroke (int *pb, unsigned int *term, int *prompt,
-	int *timeout, int *termset, int *modifiers, int *ast,
-	int *extrainput, int *initial, int *kbd)
+int smg$read_keystroke (unsigned long *kbd, unsigned short *term,
+	struct dsc$descriptor_s *prompt, unsigned long *timeout)
 {
 	return (1);
 }
 
-int smg$ring_bell (int *id)
+int smg$ring_bell (unsigned long *id)
 {
 	return (1);
 }

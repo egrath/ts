@@ -253,6 +253,54 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The work-order rework of io_vms.c (the maintainer's
+  audit, after the ladder probe validated half the surface). THE
+  ROOT CAUSE CHAIN, now closed: SMG$CREATE_PASTEBOARD's second
+  argument is the output-device DESCRIPTOR (the maintainer's manual
+  extract) - my rows/cols sat one slot off, so SMG read &rows as a
+  descriptor and failed with LIB-F-BADBLOSIZ (facility 0x158 is
+  LIB, not SMG as I guessed when hand-decoding). THE CORRECTIONS,
+  per the work order: (1) create_pasteboard (id, 0-absent device,
+  &rows, &cols), only documented arguments - trailing optionals
+  omitted, 0 entries only for omitted intermediates; the "generous
+  argument list is safe" claim REMOVED (the callee sees the
+  argument count). (2) A SEPARATE virtual keyboard object
+  (smg$create/delete_virtual_keyboard, kbid, ownership-tracked):
+  read_keystroke takes the KEYBOARD id, never the pasteboard id,
+  and the terminator is unsigned short (word); the 10-argument
+  invocation is gone (blocking read: keyboard, term, absent prompt,
+  absent timeout). (3) put_chars without character-count - the
+  descriptor carries the length (my count argument had shifted
+  row/col into invalid territory, the probe's put failure);
+  rendition-set only, complement absent (exactness = verify item).
+  (4) Accurate local prototypes typed unsigned long throughout
+  (VMS_SMG_USE_DEC_HEADERS switches to <smg$routines.h> when
+  confirmed on the install). (5) Batch state machine: batch_begin/
+  batch_end + batch_active, changed only on success, never nested,
+  never ended unstarted; flush = end + re-begin; reads run with
+  batching DISABLED and re-open after; VMS_SMG_USE_UPDATE_DISPLAY
+  and the unverified update_display removed. (6) the_fatal: done
+  first, then routine + hex condition on the restored terminal,
+  exit(condition value) - no exit(1); init validates the edit
+  geometry (editlines < 1 was undetected before); the_create
+  propagates conditions, checks the paste, deletes orphans; done is
+  idempotent with ownership flags and pushback reset. (7) the_key:
+  the fabricated 0x7f01 fallbacks removed (the real smgdef.h
+  constants exist - the compiling probe proved the names);
+  SMG$K_TRM_DELETE -> TS_KEY_BACKSPACE under #ifdef (meaning =
+  verify item; the core handles TS_KEY_BACKSPACE, raw BS and raw
+  DEL alike); the PF/KP enumeration dropped for the caller's >255
+  rejection. (8) peek: timed zero-second read on the keyboard
+  (VMS_SMG_NO_TIMED_PEEK reverts to pushback-only; SMG$K_TRM_
+  TIMEOUT handled under #ifdef). (9) clrtoeol/rule chunked (no 512
+  cap), cursor clamped, put_text does not advance on failure,
+  cursor_visible stays a documented no-op. vmsprobe.c rewritten to
+  the corrected interface (keyboard step included). Per the work
+  order: NOT runtime-verified on 5.5 yet - the uncertainties live
+  in io_vms.c's checklist (rendition exactness, zero-timeout peek
+  semantics, SMG$K_TRM_DELETE meaning, physical cursor placement,
+  ESC timing, Ctrl-C/Y, terminator range).
+
 - 2026-12-11 — The pasteboard failure diagnosed one layer deeper,
   and the calling convention hardened. The proper link form is the
   options file (the maintainer's correction): a shareable image
