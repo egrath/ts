@@ -253,6 +253,29 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The CLI control-character calls corrected (the
+  maintainer's third work order, after io_vms.c/vmsprobe.c failed to
+  compile on the target: libdef.h exists there but does NOT define
+  LIB$M_CLI_CTRLT/LIB$M_CLI_CTRLY - the anticipated header-availability
+  uncertainty, now concrete). THE CORRECTIONS, verified by the
+  maintainer against the OpenVMS RTL Library documentation: the mask
+  bits are 0x00100000 (Ctrl+T) and 0x02000000 (Ctrl+Y); the official
+  source header is <libclidef.h> - included only behind
+  VMS_SMG_USE_LIBCLIDEF (the smgtrm.h lesson: never gamble an
+  include), with the documented values as guarded #ifndef fallbacks
+  that defer to any header defining them; libdef.h dropped from the
+  includes (and the stub deleted). THE CALLING CONVENTIONS: both
+  LIB$DISABLE_CTRL and LIB$ENABLE_CTRL take BOTH arguments by
+  reference - (mask, old-mask) and (old-mask, 0) respectively; the
+  by-value forms were compile-time errors waiting on the target.
+  The probe mirrors everything. The audit of the remaining new
+  calls (sys$assign/sys$qiow/sys$dassgn, all SMG invocations) found
+  no further by-value/by-reference errors. Restoration stays gated
+  on ctrl_disabled (only attempted when disabling succeeded), the
+  saved mask lives until cleanup, and the probe's behavioral check
+  (Ctrl+T must print nothing while TextStar runs and stats again
+  afterwards) validates the whole chain on the next pass.
+
 - 2026-12-11 — Raw input mode (the maintainer's second work order,
   after TS.EXE ran but the driver ate the WordStar keys: ^Q/^S flow
   control, ^O output suppression, ^C interrupt, ^T process stats,

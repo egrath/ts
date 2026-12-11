@@ -31,7 +31,17 @@
 #include <iodef.h>
 #include <ttdef.h>
 #include <tt2def.h>
-#include <libdef.h>
+
+/* The CLI control-character mask bits: the documented values (see
+ * io_vms.c for the full note - the probe deliberately duplicates the
+ * terminal configuration, since it does not link TextStar's
+ * objects). */
+#ifndef LIB$M_CLI_CTRLT
+# define LIB$M_CLI_CTRLT	0x00100000UL
+#endif
+#ifndef LIB$M_CLI_CTRLY
+# define LIB$M_CLI_CTRLY	0x02000000UL
+#endif
 
 extern int smg$create_pasteboard ();
 extern int smg$create_virtual_keyboard ();
@@ -87,6 +97,7 @@ int main (void)
 	unsigned long	cols;
 	unsigned long	row;
 	unsigned long	col;
+	unsigned long	mask;
 	unsigned short	tt_chan;
 	unsigned short	term;
 	int		kbd_ok;
@@ -123,8 +134,8 @@ int main (void)
 			tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
 		if ((t2 & 1) && (iosb[0] & 1))
 		{
-			t3 = lib$disable_ctrl (LIB$M_CLI_CTRLT |
-				LIB$M_CLI_CTRLY, &ctrl_saved);
+			mask = LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY;
+			t3 = lib$disable_ctrl (&mask, &ctrl_saved);
 			if (t3 & 1)
 			{
 				ctrl_disabled = 1;
@@ -204,7 +215,7 @@ int main (void)
 	}
 	if (ctrl_disabled)
 	{
-		t6 = lib$enable_ctrl (ctrl_saved);
+		t6 = lib$enable_ctrl (&ctrl_saved, 0);
 		ctrl_disabled = 0;
 	}
 	if (tt_chan != 0)

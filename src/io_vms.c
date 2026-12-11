@@ -144,15 +144,31 @@
  * is no smgtrm.h on that install (hardware-verified). ssdef.h
  * supplies SS$_NORMAL and SS$_BADPARAM. The raw-input mode adds the
  * terminal driver function codes and characteristics (iodef.h,
- * ttdef.h, tt2def.h) and the CLI control-character mask bits
- * (libdef.h). */
+ * ttdef.h, tt2def.h); the CLI control-character mask bits come from
+ * <libclidef.h> when the install provides it, otherwise from the
+ * documented guarded values below. */
 #include <descrip.h>
 #include <smgdef.h>
 #include <ssdef.h>
 #include <iodef.h>
 #include <ttdef.h>
 #include <tt2def.h>
-#include <libdef.h>
+
+/* The CLI control-character mask bits for the raw-input mode:
+ * <libclidef.h> is the official source when the install provides it
+ * (define VMS_SMG_USE_LIBCLIDEF to include it); otherwise the values
+ * below apply, verified against the OpenVMS RTL Library
+ * documentation. The guards defer to any header that does define
+ * the constants. */
+#ifdef VMS_SMG_USE_LIBCLIDEF
+#include <libclidef.h>
+#endif
+#ifndef LIB$M_CLI_CTRLT
+# define LIB$M_CLI_CTRLT	0x00100000UL
+#endif
+#ifndef LIB$M_CLI_CTRLY
+# define LIB$M_CLI_CTRLY	0x02000000UL
+#endif
 
 /* This file ships its own prototypes for the SMG routines: accurate
  * local declarations with the documented argument lists - trailing
@@ -191,19 +207,17 @@ extern int smg$ring_bell (unsigned long *);
 
 /* The raw-input mode's system services and LIB$ routines: local
  * declarations, the same pattern as the SMG block (the constants
- * come from the official headers above). LIB$DISABLE_CTRL is
- * implemented with the mask passed by value and the previous mask
- * returned by reference, and the restore uses LIB$ENABLE_CTRL with
- * the saved mask - both semantics are hardware-verify items (the
- * file header's checklist). */
+ * come from the official headers above). LIB$DISABLE_CTRL and
+ * LIB$ENABLE_CTRL take both arguments by reference (verified against
+ * the OpenVMS RTL Library documentation). */
 extern int sys$assign (struct dsc$descriptor_s *, unsigned short *,
 	unsigned long, unsigned long *);
 extern int sys$qiow (unsigned long, unsigned short, unsigned long,
 	unsigned short *, void *, void *, void *, unsigned long,
 	void *, void *, void *, void *);
 extern int sys$dassgn (unsigned short);
-extern int lib$disable_ctrl (unsigned long, unsigned long *);
-extern int lib$enable_ctrl (unsigned long);
+extern int lib$disable_ctrl (unsigned long *, unsigned long *);
+extern int lib$enable_ctrl (unsigned long *, unsigned long *);
 
 static unsigned long dsp[TS_WIN_COUNT];	/* virtual display ids	*/
 static int have[TS_WIN_COUNT];	/* the window is writable	*/
@@ -743,6 +757,7 @@ void ts_term_init (void)
 {
 	unsigned long	rows;
 	unsigned long	cols;
+	unsigned long	mask;
 	unsigned long	status;
 
 	rows = 0;
@@ -752,8 +767,8 @@ void ts_term_init (void)
 	{
 		the_fatal ("terminal save (SYS$ASSIGN/IO$_SENSEMODE)", status);
 	}
-	status = lib$disable_ctrl (LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY,
-		&ctrl_saved);
+	mask = LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY;
+	status = lib$disable_ctrl (&mask, &ctrl_saved);
 	if (!(status & 1))
 	{
 		the_fatal ("lib$disable_ctrl", status);
@@ -909,7 +924,7 @@ void ts_term_done (void)
 	terminal_restore ();
 	if (ctrl_disabled)
 	{
-		lib$enable_ctrl (ctrl_saved);
+		lib$enable_ctrl (&ctrl_saved, 0);
 		ctrl_disabled = 0;
 		ctrl_saved_ok = 0;
 	}
