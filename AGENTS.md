@@ -253,6 +253,38 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The pasteboard failure diagnosed one layer deeper,
+  and the calling convention hardened. The proper link form is the
+  options file (the maintainer's correction): a shareable image
+  CANNOT sit in the LINK input list - the linker parses it as an
+  object module there and rejects it with illegal-record errors,
+  which is what the earlier "damaged SMGSHR" reading actually saw
+  (retracted; the TS.OPT link reads the file fine, so the image
+  binds). The relink with TS.OPT/OPTIONS still produced the same
+  undecodable status 0015826C (F$MESSAGE: no such message) with
+  size 0x0 - with the real SMGSHR bound, the value is garbage, so
+  the CALL SHAPE is the suspect left standing. This round removes
+  the optional-argument variable: io_vms.c's calls now pass the
+  FULL documented argument lists with 0 for every omitted optional
+  argument (create_pasteboard 7, put_chars 9, erase_display 5,
+  read_keystroke 10, delete_pasteboard 2) - per the VAX calling
+  standard an argument entry of 0 means "absent" and a callee
+  ignores extra entries, so generous lists are safe even where the
+  exact arity is unconfirmed. NEW INSTRUMENT: tests/vmsprobe.c, a
+  header-free SMG ladder (unprototyped externs, full arg lists,
+  zero TextStar code in between) that runs create_pasteboard →
+  create_display → paste → put_chars → set_cursor →
+  read_keystroke → deletes, and prints all eight condition values
+  after the terminal is restored - the dying STEP names the cause
+  (image, environment, or calling convention) in one RUN. ts.opt
+  joins the tree. NEXT HARDWARE PASS: transfer ts.opt +
+  tests/vmsprobe.c + src/io_vms.c; $ CC VMSPROBE, $ LINK
+  VMSPROBE,TS.OPT/OPTIONS, $ RUN VMSPROBE (then $ CC IO_VMS +
+  relink + $ RUN TS.EXE). If the probe's step 1 fails, it is the
+  SMG image or the terminal - VMS's own status decodes it; if the
+  probe succeeds and the backend still fails, the diff is inside
+  io_vms.c's usage and the probe's shapes are the reference.
+
 - 2026-12-11 — First RUN attempt: the image links clean (all core
   files compiled error-free on DEC C 6.4, the link needed no
   explicit option file) but dies at startup with "cannot set up

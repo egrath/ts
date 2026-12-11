@@ -36,16 +36,19 @@
  *     defines like the ULTRIX key codes do in io_curses.c.
  *
  *     BUILD (DEC C 6.4, OpenVMS 5.5 - the maintainer builds
- *     manually): $ CC IO_VMS and the core sources, then LINK the
- *     objects per your DEC C setup (the C RTL) - the SMG routines
- *     resolve implicitly through IMAGELIB (the first hardware build
- *     needed no explicit shareable-image option). descrip.h and
- *     smgdef.h ship with DEC C, and smgdef.h carries the
- *     SMG$K_TRM_* codes; smgtrm.h does not exist on this install
- *     (hardware-verified, see the checklist). If pasteboard
- *     creation misbehaves at runtime, relink with
- *     SYS$LIBRARY:SMGSHR.EXE/SHARE appended (DIR SYS$LIBRARY:SMG*
- *     for the exact image name) to pin the SMG binding explicitly.
+ *     manually): $ CC IO_VMS and the core sources, then
+ *         $ LINK TS,IO_VMS,BLOCKS,EDIT,MACRO,COMMAND,FILES,SEARCH,
+ *             DATA,HELP,DISPLAY,TS.OPT/OPTIONS
+ *     with ts.opt (tree root, travels with the sources) containing
+ *         SYS$LIBRARY:SMGSHR.EXE/SHARE
+ *     A shareable image CANNOT sit in the LINK input list itself:
+ *     the linker parses it as an object module there and rejects it
+ *     with illegal-record errors - the options file is the only way.
+ *     descrip.h and smgdef.h ship with DEC C, and smgdef.h carries
+ *     the SMG$K_TRM_* codes; smgtrm.h does not exist on this install
+ *     (hardware-verified). The runtime instrument for SMG trouble is
+ *     tests/vmsprobe.c - every SMG step alone, condition values
+ *     printed, nothing of TextStar in between.
  *
  *     HARDWARE-PASS CHECKLIST (what cannot be verified off the VAX):
  *     - RESOLVED 2026-12-11: smgtrm.h does not exist on the target,
@@ -75,27 +78,29 @@
 #include <descrip.h>
 #include <smgdef.h>
 
-/* VAX C ships no prototypes for the SMG routines, and DEC C's
- * <smg$routines.h> prototypes the FULL optional-argument lists -
- * against which a call with fewer arguments is a compile error, and
- * the exact arity of each routine is a hardware-pass item. So this
- * file ships its own prototypes for the calls it makes: by-reference
- * longword arguments are pointers (int and unsigned long are the
- * same 32-bit longword on the VAX), and a literal 0 argument means
- * "omitted" per the VMS calling convention. If a later round wants
- * the DEC headers instead, define VMS_SMG_ROUTINES_DECLARED, include
- * <smg$routines.h>, and extend the calls with 0s for the omitted
- * optional arguments. */
+/* This file ships its own prototypes for the SMG routines: the
+ * calls pass the FULL documented argument list with a literal 0 for
+ * every omitted optional argument - an argument list entry of 0
+ * means "absent" per the VMS calling convention, and a callee
+ * ignores extra entries, so a generous list is safe even where the
+ * exact arity is not confirmed. By-reference longword arguments are
+ * pointers (int and unsigned long are the same 32-bit longword on
+ * the VAX). The first hardware build bound 10 of the then-11 SMG
+ * references implicitly and the runtime produced a garbage status -
+ * exactly what tests/vmsprobe.c was written to isolate. If a later
+ * round switches to DEC C's own <smg$routines.h>, define
+ * VMS_SMG_ROUTINES_DECLARED and this block disappears. */
 #ifndef VMS_SMG_ROUTINES_DECLARED
-extern int smg$create_pasteboard (int *, int *, int *);
+extern int smg$create_pasteboard (int *, int *, int *,
+	int *, int *, int *, int *);
 extern int smg$create_virtual_display (int *, int *, int *,
 	int *, int *, int *);
 extern int smg$paste_virtual_display (int *, int *, int *, int *);
 extern int smg$delete_virtual_display (int *);
-extern int smg$delete_pasteboard (int *);
+extern int smg$delete_pasteboard (int *, int *);
 extern int smg$put_chars (int *, struct dsc$descriptor_s *,
-	int *, int *, int *, int *, int *);
-extern int smg$erase_display (int *);
+	int *, int *, int *, int *, int *, int *, int *);
+extern int smg$erase_display (int *, int *, int *, int *, int *);
 extern int smg$set_cursor_abs (int *, int *, int *);
 /* The physical flush: OpenVMS 5.5's SMG does not export
  * SMG$UPDATE_DISPLAY (the first hardware build resolved 10 of this
@@ -109,7 +114,8 @@ extern int smg$end_pasteboard_update (int *);
 #else
 extern int smg$update_display (int *);
 #endif
-extern int smg$read_keystroke (int *, unsigned int *);
+extern int smg$read_keystroke (int *, unsigned int *,
+	int *, int *, int *, int *, int *, int *, int *, int *);
 extern int smg$ring_bell (int *);
 #endif
 
@@ -268,7 +274,7 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	col = wcol[w] + 1;
 	rend = the_rend (attr);
 	smg$put_chars (&dsp[the_display (w)], &d, &len, &row, &col, 0,
-		&rend);
+		&rend, 0, 0);
 	wcol[w] += len;
 }
 /* #######################################################################
@@ -394,7 +400,7 @@ void ts_term_init (void)
 
 	rows = 0;
 	cols = 0;
-	status = smg$create_pasteboard (&pbid, &rows, &cols);
+	status = smg$create_pasteboard (&pbid, &rows, &cols, 0, 0, 0, 0);
 	if (!(status & 1) || rows < 1 || cols < 1)
 	{
 		fprintf (stderr, "TextStar: cannot set up the terminal (SMG pasteboard).\n");
@@ -488,7 +494,7 @@ void ts_term_done (void)
 #ifndef VMS_SMG_USE_UPDATE_DISPLAY
 		smg$end_pasteboard_update (&pbid);	/* close any open batch */
 #endif
-		smg$delete_pasteboard (&pbid);
+		smg$delete_pasteboard (&pbid, 0);
 		pbid = 0;
 	}
 }
@@ -676,7 +682,7 @@ void ts_erase (int w)
 		wcol[w] = col;
 		return;
 	}
-	smg$erase_display (&dsp[w]);
+	smg$erase_display (&dsp[w], 0, 0, 0, 0);
 }
 /* #######################################################################
  * void ts_rule (int w, unsigned attr)
@@ -876,7 +882,7 @@ int ts_read_key (int w)
 	place_cursor (w);
 	the_output ();
 	term = 0;
-	status = smg$read_keystroke (&pbid, &term);
+	status = smg$read_keystroke (&pbid, &term, 0, 0, 0, 0, 0, 0, 0, 0);
 	if (!(status & 1))
 	{
 		return (-1);

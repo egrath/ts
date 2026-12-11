@@ -1,0 +1,6 @@
+! ts.opt - TextStar's VMS linker options file.
+! A shareable image cannot be given in the LINK input list itself:
+! the linker parses it as an object module and rejects it with
+! illegal-record errors. The Screen Management shareable therefore
+! travels through this file:
+SYS$LIBRARY:SMGSHR.EXE/SHARE

@@ -8,7 +8,8 @@
 
 #include "descrip.h"
 
-int smg$create_pasteboard (int *pb, int *rows, int *cols)
+int smg$create_pasteboard (int *pb, int *rows, int *cols, int *flags,
+	int *termtype, int *kbd, int *name)
 {
 	*pb = 1;
 	*rows = 24;
@@ -33,18 +34,20 @@ int smg$delete_virtual_display (int *id)
 	return (1);
 }
 
-int smg$delete_pasteboard (int *pb)
+int smg$delete_pasteboard (int *pb, int *flags)
 {
 	return (1);
 }
 
 int smg$put_chars (int *id, struct dsc$descriptor_s *text,
-	int *len, int *row, int *col, int *flags, int *rend)
+	int *len, int *row, int *col, int *flags, int *rend,
+	int *complement, int *charset)
 {
 	return (1);
 }
 
-int smg$erase_display (int *id)
+int smg$erase_display (int *id, int *srow, int *scol,
+	int *erow, int *ecol)
 {
 	return (1);
 }
@@ -69,7 +72,9 @@ int smg$update_display (int *pb)
 	return (1);
 }
 
-int smg$read_keystroke (int *pb, unsigned int *term)
+int smg$read_keystroke (int *pb, unsigned int *term, int *prompt,
+	int *timeout, int *termset, int *modifiers, int *ast,
+	int *extrainput, int *initial, int *kbd)
 {
 	return (1);
 }
