@@ -195,7 +195,10 @@ cursor clamps at the marker start and nothing can be written behind it.
   `macro_drain`, `macro_pass_end`; edit.c has `overwrite_query`;
   blocks.c has `blk_clamp`; files.c has `shell_escape`; ts.c has
   `do_alloc`; io_vms.c has `the_display`, `the_rend`, `put_text`,
-  `place_cursor`, `the_output`, `the_create`, `the_key` - and the
+  `place_cursor`, `the_output`, `the_create`, `the_key`,
+  `prompt_session`, `batch_begin`, `batch_end`, `terminal_save`,
+  `terminal_raw`, `terminal_restore`, `terminal_release`, `kbd_eof`
+  - and the
   `alarm_*_hlp` trampolines in command.c, covered by their own rule
   below; new static helpers belong in this list).
 - Format-string helpers: `stat_print` and `status` have fixed argument lists
@@ -259,6 +262,49 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-11 — THE 'e' GHOST CLOSED, THE Ctrl+Z EOF FIXED. THE 'e'
+  INVESTIGATION'S END (the maintainer's bisect + recovery): 'e'
+  works in DCL under every characteristics combination (PASTHRU,
+  NOTTSYNC, both, neither) AND in the probe AND in TextStar after a
+  HARD RESET of the machine - the 'e'-delivers-raw-0x00 behavior was
+  transient machine/console state, not our software. THE HONEST
+  RECORD: the chase cost a wrong theory (SMG$K_TRM_UNKNOWN - killed
+  by the values dump, UNKNOWN = 0x01FF, not 0; the sweep's 0000 was
+  the literal NUL passed through faithfully), and the LESSON is
+  environmental: the test churn applies and removes SETMODE
+  characteristics and cycles SMG up and down dozens of times per
+  session, and something in that churn wedged the console's input
+  translation - hard reset is the remedy. When one key misbehaves at
+  the raw-QIO level while everything around it works, rule out
+  machine state FIRST. The detour's permanent gains: the target's
+  real SMG$K_TRM_ table is verified (all values > 0xFF except
+  DELETE = 0x7F, deliberately mapped to TS_KEY_BACKSPACE - the
+  WordStar control set is collision-free forever), and the raw
+  ladder + the tolerant sweep stay in the kit. THE Ctrl+Z FIX (the
+  real, measured bug): the sweep showed the read failing with
+  00128402 - SMG's Ctrl+Z EOF condition (the message text is not
+  installed on 5.5; the value is the only handle) - AND LATCHING:
+  every read after it failed with the same status, so one ^Z in
+  TextStar killed all input. THE FIX in io_vms.c: SMG_EOF_COND
+  (0x00128402, the measured value, exact-match deliberate - any
+  other failure stays a -1 read) + kbd_eof (the static recognizer
+  that deletes and re-creates the virtual keyboard - the prompt
+  overlay's re-create pattern applied to the input side); both read
+  paths translate the recognized EOF into the literal CNTRL_Z byte
+  (the WordStar scroll command) - ts_read_key returns it, ts_peek_key
+  reports it (the ESC probe unreads it, the drain discards it), so
+  one Ctrl+Z neither dies as a failed read nor poisons the
+  following reads. A failed re-create leaves kbd_ok clear and the
+  reads honestly return -1. THE PROBE'S RECOVERY TEST verifies the
+  mechanism: the sweep's FIRST failed read now deletes and re-creates
+  the virtual keyboard (the statuses painted at row 16 and reported
+  in the summary); the keys after the recovery show whether the
+  fresh keyboard clears the latch or the EOF marker lives in the
+  device's type-ahead (in which case the recovery needs a stronger
+  form). HARDWARE PASS: RUN TS.EXE, press ^Z - it must SCROLL, and
+  every key after must keep working; the probe run alongside shows
+  the recovery's condition values.
 
 - 2026-12-11 — THE INPUT-LAYER INSTRUMENTS (the maintainer's sweep
   verdict: 'e' SHOWN AS 0000 - a SUCCESSFUL read returning

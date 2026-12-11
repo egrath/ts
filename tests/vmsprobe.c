@@ -39,8 +39,11 @@
  *     keystrokes are collected, so no key value can end it early; a
  *     FAILED READ IS RECORDED - its status painted at the slot, the
  *     sweep continues - a failed read is itself a finding (the
- *     Ctrl+Z convention), and its status value is the datum the
- *     backend's read-path fix needs. Build and run on the VAX:
+ *     Ctrl+Z convention), and the FIRST failure also triggers the
+ *     KEYBOARD-RECOVERY TEST: the virtual keyboard is deleted and
+ *     re-created (the backend fix's mechanism), the keys after it
+ *     showing whether the fresh keyboard clears the latch. Build and
+ *     run on the VAX:
  *         $ CC VMSPROBE
  *         $ LINK VMSPROBE,TS.OPT/OPTIONS
  *         $ RUN VMSPROBE
@@ -322,6 +325,9 @@ int main (void)
 	unsigned long	lad_val[LADDER_BYTES];	/* the ladder's bytes	*/
 	unsigned long	lad_cond[LADDER_BYTES];	/* each read's status	*/
 	int		lad_count;		/* bytes actually read	*/
+	unsigned long	rec_del;		/* the kbd recovery's	*/
+	unsigned long	rec_cre;		/*   delete/create	*/
+	int		rec_done;		/* the recovery ran	*/
 	unsigned long	chk_pas[6];	/* A..F: PASTHRU effective	*/
 	unsigned long	chk_tt[6];	/* A..F: TTSYNC effective	*/
 	unsigned long	t1;
@@ -417,6 +423,9 @@ int main (void)
 		lad_val[i] = 0;
 		lad_cond[i] = 0;
 	}
+	rec_del = 0;
+	rec_cre = 0;
+	rec_done = 0;
 	trm_report ();
 
 	/* Step 1: assign the interactive terminal. */
@@ -1198,8 +1207,10 @@ int main (void)
 	 * RECORDED, not fatal: its status is painted at the slot and
 	 * reported in the summary, and the sweep continues (bounded by
 	 * the count). A failed read is itself a finding - the Ctrl+Z
-	 * convention terminates SMG's reads - and its status value is
-	 * the datum the backend's read-path fix needs. */
+	 * convention terminates SMG's reads - and the FIRST failure also
+	 * triggers the KEYBOARD-RECOVERY TEST: the virtual keyboard is
+	 * deleted and re-created (the backend fix's mechanism), and the
+	 * keys after it show whether the recovery clears the latch. */
 	if (cfg_ok && kbd_ok)
 	{
 		if (pasted)
@@ -1254,6 +1265,32 @@ int main (void)
 			if (pasted)
 			{
 				probe_line (&dsp, row, col, line);
+			}
+			if (!(w3 & 1) && !rec_done)
+			{
+				/* The KEYBOARD-RECOVERY TEST - the backend
+				 * fix's mechanism: a failed read means
+				 * the keyboard is latched (the measured
+				 * Ctrl+Z EOF condition); delete and
+				 * re-create the virtual keyboard. The
+				 * keys AFTER this slot show whether the
+				 * fresh keyboard clears the latch (codes
+				 * deliver again) or the EOF marker lives
+				 * in the device's type-ahead (the
+				 * failures continue). */
+				rec_del = smg$delete_virtual_keyboard (&kbd);
+				kbd = 0;
+				rec_cre = smg$create_virtual_keyboard (&kbd);
+				kbd_ok = ((rec_cre & 1) != 0);
+				rec_done = 1;
+				if (pasted)
+				{
+					sprintf (line,
+						"kbd re-created: del %08X cre %08X",
+						(unsigned int) rec_del,
+						(unsigned int) rec_cre);
+					probe_line (&dsp, 16, 1, line);
+				}
 			}
 			nkeys++;
 		}
@@ -1360,6 +1397,15 @@ int main (void)
 	{
 		printf ("  key %2d: cond %08X  code %04X\n", i + 1,
 			(unsigned int) keycond[i], (unsigned int) keys[i]);
+	}
+	if (rec_done)
+	{
+		printf ("kbd recovery: delete %08X  create %08X\n",
+			(unsigned int) rec_del, (unsigned int) rec_cre);
+	}
+	else
+	{
+		printf ("kbd recovery: not attempted (no failed read)\n");
 	}
 	return (cfg_ok ? 0 : 1);
 }

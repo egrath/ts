@@ -190,6 +190,18 @@
 # define LIB$M_CLI_CTRLY	0x02000000UL
 #endif
 
+/* SMG's Ctrl+Z EOF condition - the value MEASURED by the probe on
+ * the target (the sweep's failed read; the message text is not
+ * installed on 5.5, so F$MESSAGE cannot name it - the numeric value
+ * is the only handle). The documented convention: "under certain
+ * conditions, a Ctrl/Z in the input stream terminates the current
+ * read operation as well as the next read operation"; measured on
+ * this target it is harsher - EVERY read after it fails with this
+ * status until the virtual keyboard is re-created. The exact-value
+ * comparison is deliberate: any other SMG failure stays a failed
+ * read (-1). */
+# define SMG_EOF_COND	0x00128402UL
+
 /* This file ships its own prototypes for the SMG routines: accurate
  * local declarations with the documented argument lists - trailing
  * optional arguments are simply omitted from the call, and a literal
@@ -288,6 +300,7 @@ static void place_cursor (int w);
 static unsigned long the_create (int w, int rows, int cols,
 	int srow, int scol, int paste);
 static int the_key (int k);
+static int kbd_eof (unsigned long status);
 static void prompt_session (int w);
 
 /* #######################################################################
@@ -1463,6 +1476,45 @@ void ts_insert_line (int w)
 	(void) w;
 }
 /* #######################################################################
+ * static int kbd_eof (unsigned long status)
+ * purpose:
+ *     Recognize SMG's Ctrl+Z EOF condition and recover from it: the
+ *     read that returns this status has latched the virtual keyboard
+ *     in the EOF state (every subsequent read fails with the same
+ *     condition), so the keyboard is deleted and re-created - the
+ *     same recovery pattern the prompt overlay's re-create fixed.
+ * returns:
+ *     1 when the status was the Ctrl+Z EOF (and the keyboard was
+ *     re-created), 0 otherwise (nothing was done).
+ * parameters:
+ *     unsigned long status: the read's condition value.
+ * notes:
+ *     The caller translates the recognized EOF into the literal
+ *     Ctrl+Z byte - the WordStar scroll command - so the convention
+ *     is invisible to the core. A failed re-create leaves kbd_ok
+ *     clear: the reads then return -1 (the honest "keyboard gone").
+ *     Keyboard operations are not pasteboard rendering; the update
+ *     batch state is irrelevant to them.
+ * ####################################################################### */
+static int kbd_eof (unsigned long status)
+{
+	if (status != SMG_EOF_COND)
+	{
+		return (0);
+	}
+	if (kbd_ok)
+	{
+		smg$delete_virtual_keyboard (&kbid);
+		kbd_ok = 0;
+		kbid = 0;
+	}
+	if (smg$create_virtual_keyboard (&kbid) & 1)
+	{
+		kbd_ok = 1;
+	}
+	return (1);
+}
+/* #######################################################################
  * int ts_read_key (int w)
  * purpose:
  *     Read one key from the virtual keyboard: blocking; the extended
@@ -1481,6 +1533,13 @@ void ts_insert_line (int w)
  *     stays deferred once the read returns. The terminator code is
  *     a 16-bit value; the blocking read omits the prompt and
  *     timeout arguments.
+ *
+ *     Ctrl+Z is SMG's EOF convention: the read returns SMG_EOF_COND
+ *     (measured; see kbd_eof) and the keyboard latches in the EOF
+ *     state. The recognized EOF re-creates the keyboard (kbd_eof)
+ *     and returns the literal Ctrl+Z byte - the scroll command -
+ *     so one Ctrl+Z neither dies as a failed read nor kills the
+ *     following reads.
  * ####################################################################### */
 int ts_read_key (int w)
 {
@@ -1496,6 +1555,10 @@ int ts_read_key (int w)
 	term = 0;
 	status = smg$read_keystroke (&kbid, &term, 0, 0);
 	batch_begin ();
+	if (kbd_eof (status))
+	{
+		return (CNTRL_Z);		/* the WordStar scroll */
+	}
 	if (!(status & 1))
 	{
 		return (-1);
@@ -1524,6 +1587,12 @@ int ts_read_key (int w)
  *     ts_peek_key then reports only the pushback stack, and macro
  *     type-ahead suppression degrades to pass-boundary aborts (the
  *     documented upstream limitation).
+ *
+ *     A queued Ctrl+Z surfaces here as SMG's EOF condition too: the
+ *     recognized EOF re-creates the keyboard (kbd_eof) and reports
+ *     the literal Ctrl+Z byte - the callers treat it exactly as a
+ *     read Ctrl+Z (the ESC probe unreads it, the drain discards
+ *     it), and no EOF latch survives into the next blocking read.
  * ####################################################################### */
 int ts_peek_key (void)
 {
@@ -1543,6 +1612,10 @@ int ts_peek_key (void)
 	term = 0;
 	timeout = 0;
 	status = smg$read_keystroke (&kbid, &term, 0, &timeout);
+	if (kbd_eof (status))
+	{
+		return (CNTRL_Z);		/* a queued Ctrl+Z */
+	}
 	if (!(status & 1))
 	{
 		return (-1);		/* the timeout, or a real failure */
