@@ -126,11 +126,16 @@
  *       restore semantics (implemented: LIB$ENABLE_CTRL with the
  *       saved mask). Observation: Ctrl+T must not print process
  *       statistics while TextStar runs, and must again afterwards.
- *     - the terminal characteristics buffer layout: five longwords,
- *       of which only the first two (the basic and extended
- *       characteristic masks) are interpreted; the rest passes
- *       through untouched. Observation: SHOW TERMINAL reports the
- *       same width, page length and speeds after exit.
+ *     - the terminal characteristics buffer layout: three longwords
+ *       (device class/type/width, basic characteristics, extended
+ *       characteristics) per the maintainer's work order and the
+ *       VAX/VMS I/O documentation - the first raw-mode attempt
+ *       modified longwords 0 and 1 (the class/type longword and the
+ *       basic mask) instead of 1 and 2, which is why the keys stayed
+ *       eaten. vmsprobe's read-back (original/requested/actual)
+ *       re-verifies the layout at runtime. Observation: the probe's
+ *       report shows PASTHRU=ON/TTSYNC=OFF after the raw setmode,
+ *       and SHOW TERMINAL is unchanged after exit.
  *     - Ctrl+X delivery: the driver's input filter returned 0x15
  *       instead of 0x18 in the first hardware test; PASTHRU is
  *       expected to clear it. Observation: the probe's key sweep
@@ -237,7 +242,7 @@ static int batch_active = 0;	/* an update batch is open	*/
  * with its own ownership flag. */
 static unsigned short tt_chan = 0;	/* the terminal I/O channel	*/
 static int chan_ok = 0;		/* the channel was assigned	*/
-static unsigned long tt_saved[5];	/* the original characteristics	*/
+static unsigned long tt_saved[3];	/* the original characteristics	*/
 static int tt_saved_ok = 0;	/* they were retrieved		*/
 static int tt_modified = 0;	/* they were changed for TextStar */
 static unsigned long ctrl_saved = 0;	/* the original CLI ctrl mask	*/
@@ -420,10 +425,13 @@ static void batch_end (void)
  *     The channel goes to SYS$COMMAND:, the interactive terminal -
  *     the same device the SMG pasteboard and keyboard default to -
  *     rather than a possibly-redirected SYS$INPUT or SYS$OUTPUT.
- *     The characteristics buffer is the documented terminal
- *     sense-mode layout; only the first two longwords (the basic and
- *     extended characteristic masks) are ever interpreted, the rest
- *     is preserved untouched for the restore.
+ *     The characteristics buffer is the 12-byte terminal sense-mode
+ *     layout: longword 0 carries the device class, device type and
+ *     page width, longword 1 the basic characteristics (TT$M_*,
+ *     including TTSYNC), longword 2 the extended characteristics
+ *     (TT2$M_*, including PASTHRU). Nothing is interpreted or
+ *     modified here - the buffer is captured verbatim for the
+ *     restore.
  * ####################################################################### */
 static unsigned long terminal_save (void)
 {
@@ -437,6 +445,7 @@ static unsigned long terminal_save (void)
 		return (status);
 	}
 	chan_ok = 1;
+	iosb[0] = iosb[1] = iosb[2] = iosb[3] = 0;
 	status = sys$qiow (0, tt_chan, IO$_SENSEMODE, iosb, 0, 0,
 		tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
 	if (!(status & 1))
@@ -465,28 +474,41 @@ static unsigned long terminal_save (void)
  * notes:
  *     Called AFTER SMG initialization: SMG$CREATE_PASTEBOARD
  *     modifies the terminal characteristics itself (echo handling),
- *     so the raw settings must be applied after SMG's own changes.
- *     Must be called after terminal_save(). Disabling TTSYNC removes
- *     the terminal-side XON/XOFF output flow control while TextStar
+ *     so the raw settings must be applied after SMG's own changes -
+ *     and they are applied to the CURRENT characteristics (a fresh
+ *     SENSEMODE), not to the pre-SMG saved state, so SMG's legitimate
+ *     changes survive. Must be called after terminal_save().
+ *     Modifies only longword 1 (the basic characteristics: TTSYNC
+ *     cleared) and longword 2 (the extended characteristics: PASTHRU
+ *     set); longword 0 (device class, device type, page width) is
+ *     preserved byte-for-byte. Disabling TTSYNC removes the
+ *     terminal-side XON/XOFF output flow control while TextStar
  *     runs - intentional: Ctrl+S and Ctrl+Q are editor commands.
  * ####################################################################### */
 static unsigned long terminal_raw (void)
 {
-	unsigned long	newmode[5];
+	unsigned long	current[3];
+	unsigned long	newmode[3];
 	unsigned short	iosb[4];
 	unsigned long	status;
-	int		i;
 
 	if (!tt_saved_ok || !chan_ok)
 	{
 		return (SS$_BADPARAM);
 	}
-	for (i = 0; i < 5; i++)
+	status = sys$qiow (0, tt_chan, IO$_SENSEMODE, iosb, 0, 0,
+		current, sizeof (current), 0, 0, 0, 0);
+	if (!(status & 1))
 	{
-		newmode[i] = tt_saved[i];
+		return (status);
 	}
-	newmode[0] &= ~TT$M_TTSYNC;
-	newmode[1] |= TT2$M_PASTHRU;
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	memcpy (newmode, current, sizeof (newmode));
+	newmode[1] &= ~TT$M_TTSYNC;	/* basic characteristics */
+	newmode[2] |= TT2$M_PASTHRU;	/* extended characteristics */
 	status = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
 		newmode, sizeof (newmode), 0, 0, 0, 0);
 	if (!(status & 1))
@@ -511,20 +533,29 @@ static unsigned long terminal_raw (void)
  *     None.
  * notes:
  *     Called after SMG's teardown, so SMG's own cleanup cannot
- *     overwrite the restored configuration. Best effort: a failing
+ *     overwrite the restored configuration. Restores the original
+ *     12-byte characteristics buffer with both the service status
+ *     and the IOSB completion status checked; the modified flag
+ *     clears only when both indicate success, so a failing restore
+ *     is retried if the cleanup runs again. Best effort: a failing
  *     restore does not preempt the remaining cleanup.
  * ####################################################################### */
 static void terminal_restore (void)
 {
 	unsigned short	iosb[4];
+	unsigned long	status;
 
-	if (!tt_modified || !chan_ok)
+	if (!tt_modified || !chan_ok || !tt_saved_ok)
 	{
 		return;
 	}
-	sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
+	iosb[0] = iosb[1] = iosb[2] = iosb[3] = 0;
+	status = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
 		tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
-	tt_modified = 0;
+	if ((status & 1) && (iosb[0] & 1))
+	{
+		tt_modified = 0;
+	}
 }
 /* #######################################################################
  * static void terminal_release (void)

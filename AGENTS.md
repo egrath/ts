@@ -253,6 +253,43 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The terminal-characteristics layout corrected (the
+  maintainer's fourth work order, after the raw-mode keys STILL did
+  not work): the VAX/VMS terminal SENSEMODE/SETMODE buffer is THREE
+  longwords (12 bytes), not five - longword 0 = device class, device
+  type, page width (NEVER modified); longword 1 = the basic
+  characteristics (TT$M_*, including TTSYNC); longword 2 = the
+  extended characteristics (TT2$M_*, including PASTHRU). The
+  previous raw mode modified longwords 0 and 1 - clearing a spurious
+  bit in the class/type/width longword and ORing PASTHRU into the
+  basic mask - while the real TTSYNC/PASTHRU bits were never
+  touched, which is exactly why the keys stayed eaten. THE
+  CORRECTIONS (both files): 3-longword buffers; terminal_raw senses
+  the CURRENT (post-SMG) characteristics into a scratch buffer and
+  modifies only longwords 1-2 (the pre-SMG saved state is no longer
+  copied - SMG's legitimate changes survive); the IOSB is zeroed
+  before every QIO and both the service status and the IOSB
+  completion status are checked everywhere; the probe reports
+  Original/Requested/Actual characteristics (LW0-LW2 + the effective
+  PASTHRU/TTSYNC states) per the work order's format, with
+  checkpoints A-F (orig / after pasteboard / after keyboard / after
+  raw / after the first read / after restoration) and a
+  memcmp-verified restoration; the probe's batching is REMOVED
+  (immediate, independently observable operations - the production
+  backend keeps its batching); the sweep is count-based (32 keys,
+  no ESC/Ctrl+Z break - the maintainer observed Ctrl+Z delivering
+  0x001B, which prematurely ended the old sweep) with per-key
+  condition + code reporting; the probe stops before the sweep
+  unless the whole configuration verified (read-back included); the
+  probe reports the resolved device name (SYS$GETDVIW/DVI$_DEVNAM on
+  the SYS$COMMAND channel - the device identity is otherwise
+  established by the maintainer's manual DCL test, which acted on
+  the same terminal SMG uses). vmsprobe.c is now COMPILED by
+  vmscheck (the strict-prototype suppressions its unprototyped
+  externs need) - the first run caught six findings in the probe
+  itself. NOT runtime-verified on 5.5 yet - the read-back report is
+  what converts the documented layout into confirmed fact.
+
 - 2026-12-11 — vmsprobe.c brought under the gate (the maintainer's
   target-compile report: undeclared w1/w2 and an implicit strlen -
   both real, both invisible to vmscheck because the probe was not

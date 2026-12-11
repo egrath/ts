@@ -1,16 +1,17 @@
 /* #######################################################################
- * vmsprobe.c - TextStar's VMS instrument: terminal setup, a minimal
- * SMG ladder, and a control-key sweep - reported AS IT HAPPENS.
+ * vmsprobe.c - TextStar's VMS instrument: terminal configuration
+ * with read-back verification, a minimal SMG ladder, and a
+ * control-key sweep - reported AS IT HAPPENS.
  * purpose:
  *     Verify the environment TextStar's backend depends on, with
  *     nothing of TextStar in between. The terminal is configured for
  *     raw control-character input automatically (the programmatic
  *     equivalent of SET TERMINAL/PASTHRU/NOTTSYNC and SET
- *     NOCONTROL=(T,Y)), the terminal-phase results are printed
- *     immediately, the SMG ladder reports each step on the screen as
- *     it completes, and the control-key sweep echoes every pressed
- *     key's code on the display the moment it is read. The final
- *     summary is printed again after the terminal has been restored.
+ *     NOCONTROL=(T,Y)), every configuration step is verified by
+ *     reading the characteristics back, and the control-key sweep
+ *     echoes every pressed key's code the moment it is read. The
+ *     final summary is printed again after the terminal has been
+ *     restored.
  * notes:
  *     The routines are UNPROTOTYPED on purpose - no DEC header name
  *     is gambled on - and each call passes exactly the documented
@@ -18,8 +19,19 @@
  *     literal 0 argument entry supplies an omitted INTERMEDIATE
  *     argument (the pasteboard's output-device descriptor here).
  *     The keyboard is a separate SMG object from the pasteboard.
- *     On-display lines are flushed with the END/BEGIN update pair,
- *     so nothing waits for a later event. Build and run on the VAX:
+ *     The terminal characteristics buffer is the 12-byte VAX/VMS
+ *     terminal layout: longword 0 = device class, device type, page
+ *     width (never modified); longword 1 = the basic characteristics
+ *     (TT$M_*, including TTSYNC); longword 2 = the extended
+ *     characteristics (TT2$M_*, including PASTHRU). Every
+ *     modification is followed by a SENSEMODE read-back, so the
+ *     report shows ACTUAL values, not assumed ones. On-display lines
+ *     are written without update batching (immediate, independently
+ *     observable operations for diagnostics). The keyboard sweep is
+ *     count-based: exactly PROBE_KEYS keystrokes are collected, so
+ *     no key value (not even Ctrl+Z's) can end it early; a failed
+ *     read does end it, with the condition reported. Build and run
+ *     on the VAX:
  *         $ CC VMSPROBE
  *         $ LINK VMSPROBE,TS.OPT/OPTIONS
  *         $ RUN VMSPROBE
@@ -28,9 +40,11 @@
 #include <stdio.h>
 #include <string.h>
 #include <descrip.h>
+#include <ssdef.h>
 #include <iodef.h>
 #include <ttdef.h>
 #include <tt2def.h>
+#include <dvidef.h>
 
 /* The CLI control-character mask bits: the documented values (see
  * io_vms.c for the full note - the probe deliberately duplicates the
@@ -50,37 +64,37 @@ extern int smg$paste_virtual_display ();
 extern int smg$put_chars ();
 extern int smg$set_cursor_abs ();
 extern int smg$read_keystroke ();
-extern int smg$begin_pasteboard_update ();
-extern int smg$end_pasteboard_update ();
 extern int smg$delete_virtual_display ();
 extern int smg$delete_pasteboard ();
 extern int smg$delete_virtual_keyboard ();
 extern int sys$assign ();
 extern int sys$qiow ();
+extern int sys$getdviw ();
 extern int sys$dassgn ();
 extern int lib$disable_ctrl ();
 extern int lib$enable_ctrl ();
 
 #define PROBE_KEYS	32
 #define KEY_PER_ROW	6
-#define SWEEP_ROW	13
+#define SWEEP_ROW	17
 
-static void probe_line (unsigned long *pb, unsigned long *dsp,
-	int row, int col, char *text);
-static void probe_flush (unsigned long *pb);
+static void probe_line (unsigned long *dsp, int row, int col,
+	char *text);
+static unsigned long tt_sense (unsigned short chan, unsigned long *buf);
+static unsigned long tt_setmode (unsigned short chan, unsigned long *buf);
+static void tt_state (char *buf, char *label, unsigned long *mode);
 
 /* #######################################################################
- * static void probe_line (unsigned long *pb, unsigned long *dsp,
- *     int row, int col, char *text)
+ * static void probe_line (unsigned long *dsp, int row, int col,
+ *     char *text)
  * purpose:
- *     Write one report line onto the probe display and flush it to
- *     the terminal immediately (END releases the batch, BEGIN
- *     re-defers), so the operator sees every result the moment it
- *     exists.
+ *     Write one report line onto the probe display. The probe does
+ *     not use update batching: SMG$PUT_CHARS without a batch is
+ *     immediately observable, which is exactly what a diagnostic
+ *     wants - each operation stands on its own.
  * returns:
  *     Nothing.
  * parameters:
- *     unsigned long *pb: the pasteboard id.
  *     unsigned long *dsp: the probe display id.
  *     int row, int col: 1-based display coordinates.
  *     char *text: the line (NUL-terminated).
@@ -88,8 +102,8 @@ static void probe_flush (unsigned long *pb);
  *     The visible line is the check: the put's own condition value
  *     is not reported separately.
  * ####################################################################### */
-static void probe_line (unsigned long *pb, unsigned long *dsp,
-	int row, int col, char *text)
+static void probe_line (unsigned long *dsp, int row, int col,
+	char *text)
 {
 	static struct dsc$descriptor_s d;
 	unsigned long	r;
@@ -102,50 +116,123 @@ static void probe_line (unsigned long *pb, unsigned long *dsp,
 	r = (unsigned long) row;
 	c = (unsigned long) col;
 	smg$put_chars (dsp, &d, &r, &c, 0, 0, 0, 0);
-	probe_flush (pb);
 }
 /* #######################################################################
- * static void probe_flush (unsigned long *pb)
+ * static unsigned long tt_sense (unsigned short chan, unsigned long *buf)
  * purpose:
- *     Output everything buffered on the pasteboard now, and re-defer
- *     (END releases the accumulated output, BEGIN re-opens the
- *     batch).
+ *     Read the terminal characteristics (IO$_SENSEMODE) into buf:
+ *     three longwords, 12 bytes.
  * returns:
- *     Nothing.
+ *     SS$_NORMAL on success (service status and IOSB completion both
+ *     checked), the failing condition value otherwise.
  * parameters:
- *     unsigned long *pb: the pasteboard id.
+ *     unsigned short chan: the terminal I/O channel.
+ *     unsigned long *buf: the 3-longword characteristics buffer.
+ * notes:
+ *     The IOSB is initialized before the operation, per the work
+ *     order: a successful immediate return is not proof that the
+ *     driver completed the request.
  * ####################################################################### */
-static void probe_flush (unsigned long *pb)
+static unsigned long tt_sense (unsigned short chan, unsigned long *buf)
 {
-	smg$end_pasteboard_update (pb);
-	smg$begin_pasteboard_update (pb);
+	unsigned short	iosb[4];
+	unsigned long	status;
+
+	iosb[0] = iosb[1] = iosb[2] = iosb[3] = 0;
+	status = sys$qiow (0, chan, IO$_SENSEMODE, iosb, 0, 0,
+		buf, 12, 0, 0, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	return (SS$_NORMAL);
+}
+/* #######################################################################
+ * static unsigned long tt_setmode (unsigned short chan, unsigned long *buf)
+ * purpose:
+ *     Apply a 12-byte terminal characteristics buffer (IO$_SETMODE).
+ * returns:
+ *     SS$_NORMAL on success (service status and IOSB completion both
+ *     checked), the failing condition value otherwise.
+ * parameters:
+ *     unsigned short chan: the terminal I/O channel.
+ *     unsigned long *buf: the 3-longword characteristics buffer.
+ * notes:
+ *     The IOSB is initialized before the operation.
+ * ####################################################################### */
+static unsigned long tt_setmode (unsigned short chan, unsigned long *buf)
+{
+	unsigned short	iosb[4];
+	unsigned long	status;
+
+	iosb[0] = iosb[1] = iosb[2] = iosb[3] = 0;
+	status = sys$qiow (0, chan, IO$_SETMODE, iosb, 0, 0,
+		buf, 12, 0, 0, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	return (SS$_NORMAL);
+}
+/* #######################################################################
+ * static void tt_state (char *buf, char *label, unsigned long *mode)
+ * purpose:
+ *     Build one checkpoint line: the label plus the ACTUAL effective
+ *     PASTHRU and TTSYNC settings of the given characteristics
+ *     (read from the buffer, not assumed).
+ * returns:
+ *     Nothing; the line is written into buf.
+ * parameters:
+ *     char *buf: the output buffer (sized for a report line).
+ *     char *label: the checkpoint label.
+ *     unsigned long *mode: the characteristics to report.
+ * ####################################################################### */
+static void tt_state (char *buf, char *label, unsigned long *mode)
+{
+	sprintf (buf, "%s  PASTHRU=%s TTSYNC=%s", label,
+		((mode[2] & TT2$M_PASTHRU) != 0) ? "ON" : "OFF",
+		((mode[1] & TT$M_TTSYNC) != 0) ? "ON" : "OFF");
 }
 
 int main (void)
 {
 	$DESCRIPTOR (ttdev, "SYS$COMMAND:");
 	unsigned short	iosb[4];
-	unsigned long	tt_saved[5];
-	unsigned long	newmode[5];
+	unsigned long	tt_orig[3];	/* chk A: the pristine state	*/
+	unsigned long	tt_cur[3];	/* the state per SENSEMODE	*/
+	unsigned long	tt_new[3];	/* the requested modification	*/
+	unsigned long	tt_actual[3];	/* the state after the raw mode */
 	unsigned long	ctrl_saved;
 	unsigned long	keys[PROBE_KEYS];
+	unsigned long	keycond[PROBE_KEYS];
+	unsigned long	chk_pas[6];	/* A..F: PASTHRU effective	*/
+	unsigned long	chk_tt[6];	/* A..F: TTSYNC effective	*/
 	unsigned long	t1;
 	unsigned long	t2;
 	unsigned long	t3;
 	unsigned long	t4;
 	unsigned long	t5;
+	unsigned long	t5iosb;
 	unsigned long	t6;
 	unsigned long	t7;
-	unsigned long	s1;	unsigned long	s2;
+	unsigned long	t8;
+	unsigned long	t9;
+	unsigned long	t10;
+	unsigned long	s1;
+	unsigned long	s2;
 	unsigned long	s3;
 	unsigned long	s4;
-	unsigned long	s5;
-	unsigned long	s6;
 	unsigned long	s8;
 	unsigned long	s9;
 	unsigned long	s10;
-	unsigned long	w1;
-	unsigned long	w2;
 	unsigned long	w3;
 	unsigned long	pb;
 	unsigned long	kbd;
@@ -154,14 +241,23 @@ int main (void)
 	unsigned long	cols;
 	unsigned long	row;
 	unsigned long	col;
+	unsigned long	status;
 	unsigned short	tt_chan;
 	unsigned short	term;
+	unsigned long	ilist[4];
 	unsigned long	mask;
+	char		devnam[64];
+	unsigned short	devlen;
 	char		line[96];
-	int		kbd_ok;
+	int		chan_ok;
+	int		tt_saved_ok;
 	int		tt_modified;
 	int		ctrl_disabled;
+	int		kbd_ok;
+	int		pasted;
 	int		nkeys;
+	int		cfg_ok;
+	int		rest_ok;
 	int		i;
 
 	pb = 0;
@@ -173,140 +269,262 @@ int main (void)
 	col = 1;
 	term = 0;
 	tt_chan = 0;
-	kbd_ok = 0;
+	devlen = 0;
+	chan_ok = 0;
+	tt_saved_ok = 0;
 	tt_modified = 0;
 	ctrl_disabled = 0;
+	kbd_ok = 0;
+	pasted = 0;
 	nkeys = 0;
-	s1 = s2 = s3 = s4 = s5 = s6 = s8 = s9 = s10 = 0;
-	w1 = w2 = w3 = 0;
-	t1 = t2 = t3 = t4 = t5 = t6 = t7 = 0;
-
-	/* Phase A - the terminal configuration, reported immediately
-	 * (SMG does not own the screen yet, printf is safe here). */
-	t1 = sys$assign (&ttdev, &tt_chan, 0, 0);
-	printf ("terminal assign        status %08X\n", (unsigned int) t1);
-	if (t1 & 1)
+	cfg_ok = 0;
+	rest_ok = 0;
+	s1 = s2 = s3 = s4 = s8 = s9 = s10 = 0;
+	w3 = 0;
+	t1 = t2 = t3 = t4 = t5 = t5iosb = t6 = t7 = t8 = t9 = t10 = 0;
+	for (i = 0; i < 6; i++)
 	{
-		t2 = sys$qiow (0, tt_chan, IO$_SENSEMODE, iosb, 0, 0,
-			tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
-		printf ("terminal sense         status %08X\n",
-			(unsigned int) t2);
-		if ((t2 & 1) && (iosb[0] & 1))
+		chk_pas[i] = 0;
+		chk_tt[i] = 0;
+	}
+	for (i = 0; i < PROBE_KEYS; i++)
+	{
+		keys[i] = 0;
+		keycond[i] = 0;
+	}
+	devnam[0] = '\0';
+
+	/* Step 1: assign the interactive terminal. */
+	t1 = sys$assign (&ttdev, &tt_chan, 0, 0);
+	chan_ok = ((t1 & 1) != 0);
+	printf ("1 assign channel       status %08X\n", (unsigned int) t1);
+
+	/* Step 2: the original characteristics (checkpoint A), and the
+	 * resolved device name for the record. */
+	if (chan_ok)
+	{
+		ilist[0] = ((unsigned long) DVI$_DEVNAM << 16) | 64;
+		ilist[1] = (unsigned long) devnam;
+		ilist[2] = (unsigned long) &devlen;
+		ilist[3] = 0;
+		memset (iosb, 0, sizeof (iosb));
+		status = sys$getdviw (0, tt_chan, 0, ilist, iosb, 0, 0);
+		if ((status & 1) && (iosb[0] & 1))
 		{
-			mask = LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY;
-			t3 = lib$disable_ctrl (&mask, &ctrl_saved);
-			printf ("cli ctrl disable       status %08X\n",
-				(unsigned int) t3);
-			if (t3 & 1)
+			if (devlen > 63)
 			{
-				ctrl_disabled = 1;
-				for (i = 0; i < 5; i++)
-				{
-					newmode[i] = tt_saved[i];
-				}
-				newmode[0] &= ~TT$M_TTSYNC;
-				newmode[1] |= TT2$M_PASTHRU;
-				t4 = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
-					newmode, sizeof (newmode), 0, 0, 0, 0);
-				printf ("terminal raw (setmode) status %08X\n",
-					(unsigned int) t4);
-				if ((t4 & 1) && (iosb[0] & 1))
-				{
-					tt_modified = 1;
-				}
+				devlen = 63;
 			}
+			devnam[devlen] = '\0';
+		}
+		t2 = tt_sense (tt_chan, tt_orig);
+		tt_saved_ok = ((t2 & 1) != 0);
+		printf ("2 sense original       status %08X\n", (unsigned int) t2);
+		if (tt_saved_ok)
+		{
+			chk_pas[0] = ((tt_orig[2] & TT2$M_PASTHRU) != 0);
+			chk_tt[0] = ((tt_orig[1] & TT$M_TTSYNC) != 0);
 		}
 	}
 
-	/* Phase B - the SMG ladder, reported on the display. */
+	/* Step 3: disable the CLI Ctrl+T/Ctrl+Y interceptors. */
+	if (chan_ok)
+	{
+		mask = LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY;
+		t3 = lib$disable_ctrl (&mask, &ctrl_saved);
+		ctrl_disabled = ((t3 & 1) != 0);
+		printf ("3 cli ctrl disable     status %08X  (requested %08X, previous %08X)\n",
+			(unsigned int) t3, (unsigned int) mask,
+			(unsigned int) ctrl_saved);
+	}
+
+	/* Step 4: the SMG pasteboard. */
 	s1 = smg$create_pasteboard (&pb, 0, &rows, &cols);
+	printf ("4 create_pasteboard    status %08X  (pb %d, size %dx%d)\n",
+		(unsigned int) s1, (unsigned int) pb, (int) rows, (int) cols);
+
+	/* Checkpoint B: the characteristics after the pasteboard creation
+	 * (did SMG's initialization change anything?). */
+	if ((s1 & 1) && chan_ok)
+	{
+		t4 = tt_sense (tt_chan, tt_cur);
+		if (t4 & 1)
+		{
+			chk_pas[1] = ((tt_cur[2] & TT2$M_PASTHRU) != 0);
+			chk_tt[1] = ((tt_cur[1] & TT$M_TTSYNC) != 0);
+		}
+	}
+
+	/* Step 5: the virtual keyboard. */
 	if (s1 & 1)
 	{
 		s2 = smg$create_virtual_keyboard (&kbd);
-		if (s2 & 1)
+		kbd_ok = ((s2 & 1) != 0);
+		printf ("5 create_keyboard      status %08X  (kbd %d)\n",
+			(unsigned int) s2, (unsigned int) kbd);
+	}
+
+	/* Checkpoint C: the characteristics after the keyboard creation. */
+	if ((s2 & 1) && chan_ok)
+	{
+		t4 = tt_sense (tt_chan, tt_cur);
+		if (t4 & 1)
 		{
-			kbd_ok = 1;
-		}
-		s3 = smg$create_virtual_display (&rows, &cols, &dsp);
-		if (s3 & 1)
-		{
-			s4 = smg$paste_virtual_display (&dsp, &pb, &row, &col);
-			if (s4 & 1)
-			{
-				smg$begin_pasteboard_update (&pb);
-				probe_line (&pb, &dsp, 1, 1, "TextStar SMG probe");
-				sprintf (line, "terminal assign        status %08X",
-					(unsigned int) t1);
-				probe_line (&pb, &dsp, 2, 1, line);
-				sprintf (line, "terminal sense         status %08X",
-					(unsigned int) t2);
-				probe_line (&pb, &dsp, 3, 1, line);
-				sprintf (line, "cli ctrl disable       status %08X",
-					(unsigned int) t3);
-				probe_line (&pb, &dsp, 4, 1, line);
-				sprintf (line, "terminal raw (setmode) status %08X",
-					(unsigned int) t4);
-				probe_line (&pb, &dsp, 5, 1, line);
-				sprintf (line, "1 create_pasteboard    status %08X  (pb %d, size %dx%d)",
-					(unsigned int) s1, (unsigned int) pb,
-					(int) rows, (int) cols);
-				probe_line (&pb, &dsp, 6, 1, line);
-				sprintf (line, "2 create_keyboard      status %08X  (kbd %d)",
-					(unsigned int) s2, (unsigned int) kbd);
-				probe_line (&pb, &dsp, 7, 1, line);
-				sprintf (line, "3 create_display       status %08X  (id %d)",
-					(unsigned int) s3, (unsigned int) dsp);
-				probe_line (&pb, &dsp, 8, 1, line);
-				sprintf (line, "4 paste_display        status %08X",
-					(unsigned int) s4);
-				probe_line (&pb, &dsp, 9, 1, line);
-				sprintf (line, "5 put_chars            status %08X",
-					(unsigned int) s5);
-				probe_line (&pb, &dsp, 10, 1, line);
-				row = SWEEP_ROW;
-				col = 1;
-				s6 = smg$set_cursor_abs (&dsp, &row, &col);
-				sprintf (line, "6 set_cursor_abs       status %08X",
-					(unsigned int) s6);
-				probe_line (&pb, &dsp, 11, 1, line);
-				probe_line (&pb, &dsp, 12, 1,
-					"SWEEP: press the Ctrl keys; ESC ends");
-			}
+			chk_pas[2] = ((tt_cur[2] & TT2$M_PASTHRU) != 0);
+			chk_tt[2] = ((tt_cur[1] & TT$M_TTSYNC) != 0);
 		}
 	}
 
-	/* Phase C - the control-key sweep: every key's code appears on
-	 * the display the moment it is read. */
-	if (s4 & 1)
+	/* The probe display (the report and the sweep echo live here). */
+	if (s1 & 1)
 	{
+		s3 = smg$create_virtual_display (&rows, &cols, &dsp);
+		if (s3 & 1)
+		{
+			row = 1;
+			col = 1;
+			s4 = smg$paste_virtual_display (&dsp, &pb, &row, &col);
+			pasted = ((s3 & 1) && (s4 & 1));
+		}
+	}
+
+	/* The on-display report: everything collected so far. */
+	if (pasted)
+	{
+		probe_line (&dsp, 1, 1, "TextStar SMG probe");
+		sprintf (line, "device: %s", devnam);
+		probe_line (&dsp, 2, 1, line);
+		sprintf (line, "1 assign channel       status %08X",
+			(unsigned int) t1);
+		probe_line (&dsp, 3, 1, line);
+		sprintf (line, "2 sense original       status %08X",
+			(unsigned int) t2);
+		probe_line (&dsp, 4, 1, line);
+		sprintf (line, "3 cli ctrl disable     status %08X  (req %08X prev %08X)",
+			(unsigned int) t3, (unsigned int) mask,
+			(unsigned int) ctrl_saved);
+		probe_line (&dsp, 5, 1, line);
+		sprintf (line, "4 create_pasteboard    status %08X  (pb %d, size %dx%d)",
+			(unsigned int) s1, (unsigned int) pb,
+			(int) rows, (int) cols);
+		probe_line (&dsp, 6, 1, line);
+		sprintf (line, "5 create_keyboard      status %08X  (kbd %d)",
+			(unsigned int) s2, (unsigned int) kbd);
+		probe_line (&dsp, 7, 1, line);
+		sprintf (line, "6 create_display       status %08X  (id %d)",
+			(unsigned int) s3, (unsigned int) dsp);
+		probe_line (&dsp, 8, 1, line);
+		sprintf (line, "7 paste_display        status %08X",
+			(unsigned int) s4);
+		probe_line (&dsp, 9, 1, line);
+		tt_state (line, "chk A orig       ", tt_orig);
+		probe_line (&dsp, 10, 1, line);
+		tt_state (line, "chk B after pb   ", tt_cur);
+		probe_line (&dsp, 11, 1, line);
+		tt_state (line, "chk C after kbd  ", tt_cur);
+		probe_line (&dsp, 12, 1, line);
+	}
+
+	/* Steps 6-9: sense the CURRENT (post-SMG) characteristics, modify
+	 * them (TTSYNC off, PASTHRU on), apply, and read back for
+	 * verification (checkpoint D). The modification uses the CURRENT
+	 * state, not the pre-SMG saved state, so SMG's legitimate changes
+	 * survive. */
+	if (chan_ok)
+	{
+		t4 = tt_sense (tt_chan, tt_cur);
+	}
+	if (t4 & 1)
+	{
+		memcpy (tt_new, tt_cur, sizeof (tt_new));
+		tt_new[1] &= ~TT$M_TTSYNC;
+		tt_new[2] |= TT2$M_PASTHRU;
+		memset (iosb, 0, sizeof (iosb));
+		t5 = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
+			tt_new, sizeof (tt_new), 0, 0, 0, 0);
+		t5iosb = iosb[0];
+	}
+	if ((t5 & 1) && (t5iosb & 1))
+	{
+		tt_modified = 1;
+		t6 = tt_sense (tt_chan, tt_actual);
+		if (t6 & 1)
+		{
+			chk_pas[3] = ((tt_actual[2] & TT2$M_PASTHRU) != 0);
+			chk_tt[3] = ((tt_actual[1] & TT$M_TTSYNC) != 0);
+		}
+	}
+
+	/* The configuration verdict (the work order's mandatory checks). */
+	cfg_ok = chan_ok && tt_saved_ok && ctrl_disabled && (s1 & 1) &&
+		kbd_ok && (t5 & 1) && (t5iosb & 1) && chk_pas[3] && !chk_tt[3];
+
+	/* The on-display continuation. */
+	if (pasted)
+	{
+		sprintf (line, "8 raw setmode          status %08X  (iosb %08X)",
+			(unsigned int) t5, (unsigned int) t5iosb);
+		probe_line (&dsp, 13, 1, line);
+		tt_state (line, "chk D after raw  ", tt_actual);
+		probe_line (&dsp, 14, 1, line);
+		probe_line (&dsp, 15, 1,
+			"SWEEP: press 32 keys (the Ctrl keys matter)");
+	}
+
+	/* Step 10: the keyboard sweep - count-based, raw codes only,
+	 * and only when the configuration verified. */
+	if (cfg_ok && kbd_ok)
+	{
+		if (pasted)
+		{
+			row = SWEEP_ROW;
+			col = 1;
+			smg$set_cursor_abs (&dsp, &row, &col);
+		}
 		while (nkeys < PROBE_KEYS)
 		{
 			term = 0;
 			w3 = smg$read_keystroke (&kbd, &term);
+			keycond[nkeys] = w3;
 			if (!(w3 & 1))
 			{
-				break;
+				break;		/* a failed read ends the sweep */
 			}
 			keys[nkeys] = term;
+			if (nkeys == 0 && chan_ok)
+			{
+				/* Checkpoint E: did the first read disturb the
+				 * raw characteristics? */
+				t8 = tt_sense (tt_chan, tt_cur);
+				if (t8 & 1)
+				{
+					chk_pas[4] = ((tt_cur[2] & TT2$M_PASTHRU) != 0);
+					chk_tt[4] = ((tt_cur[1] & TT$M_TTSYNC) != 0);
+				}
+				if (pasted)
+				{
+					tt_state (line, "chk E after read ", tt_cur);
+					probe_line (&dsp, 23, 1, line);
+				}
+			}
 			row = SWEEP_ROW + nkeys / KEY_PER_ROW;
 			col = 1 + (nkeys % KEY_PER_ROW) * 12;
 			sprintf (line, "%04X", (unsigned int) term);
-			probe_line (&pb, &dsp, row, col, line);
-			nkeys++;
-			if (term == 0x1B)
+			if (pasted)
 			{
-				break;
+				probe_line (&dsp, row, col, line);
 			}
+			nkeys++;
 		}
-		if (s4 & 1)
+		if (pasted)
 		{
-			row = SWEEP_ROW + nkeys / KEY_PER_ROW + 1;
-			col = 1;
-			probe_line (&pb, &dsp, row, col, "sweep done");
+			probe_line (&dsp, 24, 1, "sweep done");
 		}
 	}
 
-	/* Teardown: SMG first, then the original terminal configuration. */
+	/* Teardown: SMG first, then the original terminal configuration
+	 * (verified by reading it back), then the CLI mask, then the
+	 * channel. */
 	if (dsp != 0)
 	{
 		s8 = smg$delete_virtual_display (&dsp);
@@ -316,51 +534,84 @@ int main (void)
 		s9 = smg$delete_virtual_keyboard (&kbd);
 	}
 	s10 = smg$delete_pasteboard (&pb);
-	if (tt_modified)
+	if (tt_modified && chan_ok)
 	{
-		t5 = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
-			tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
+		t7 = tt_setmode (tt_chan, tt_orig);
+		if (t7 & 1)
+		{
+			/* Checkpoint F: verify the restoration by reading the
+			 * characteristics back. */
+			t8 = tt_sense (tt_chan, tt_cur);
+			if ((t8 & 1) && memcmp (tt_cur, tt_orig,
+				sizeof (tt_orig)) == 0)
+			{
+				rest_ok = 1;
+			}
+			chk_pas[5] = ((tt_cur[2] & TT2$M_PASTHRU) != 0);
+			chk_tt[5] = ((tt_cur[1] & TT$M_TTSYNC) != 0);
+		}
 		tt_modified = 0;
 	}
 	if (ctrl_disabled)
 	{
-		t6 = lib$enable_ctrl (&ctrl_saved, 0);
+		t9 = lib$enable_ctrl (&ctrl_saved, 0);
 		ctrl_disabled = 0;
 	}
-	if (tt_chan != 0)
+	if (chan_ok)
 	{
-		t7 = sys$dassgn (tt_chan);
+		t10 = sys$dassgn (tt_chan);
 		tt_chan = 0;
 	}
 
 	/* The durable record, on the restored terminal. */
-	printf ("terminal assign        status %08X\n", (unsigned int) t1);
-	printf ("terminal sense         status %08X\n", (unsigned int) t2);
-	printf ("cli ctrl disable       status %08X\n", (unsigned int) t3);
-	printf ("terminal raw (setmode) status %08X\n", (unsigned int) t4);
-	printf ("1  create_pasteboard   status %08X  (pb %d, size %dx%d)\n",
+	printf ("Original terminal characteristics:\n");
+	printf ("  LW0 = %08X  LW1 = %08X  LW2 = %08X\n",
+		(unsigned int) tt_orig[0], (unsigned int) tt_orig[1],
+		(unsigned int) tt_orig[2]);
+	tt_state (line, "  state:", tt_orig);
+	printf ("%s\n", line);
+	printf ("Requested terminal characteristics:\n");
+	printf ("  LW0 = %08X  LW1 = %08X  LW2 = %08X\n",
+		(unsigned int) tt_new[0], (unsigned int) tt_new[1],
+		(unsigned int) tt_new[2]);
+	tt_state (line, "  state:", tt_new);
+	printf ("%s\n", line);
+	printf ("SETMODE:\n");
+	printf ("  Service status = %08X\n", (unsigned int) t5);
+	printf ("  IOSB status    = %08X\n", (unsigned int) t5iosb);
+	printf ("Actual terminal characteristics (after the raw mode):\n");
+	printf ("  LW0 = %08X  LW1 = %08X  LW2 = %08X\n",
+		(unsigned int) tt_actual[0], (unsigned int) tt_actual[1],
+		(unsigned int) tt_actual[2]);
+	tt_state (line, "  state:", tt_actual);
+	printf ("%s\n", line);
+	printf ("1  assign channel      status %08X\n", (unsigned int) t1);
+	printf ("2  sense original      status %08X\n", (unsigned int) t2);
+	printf ("3  cli ctrl disable    status %08X  (requested %08X, previous %08X)\n",
+		(unsigned int) t3, (unsigned int) mask,
+		(unsigned int) ctrl_saved);
+	printf ("4  create_pasteboard   status %08X  (pb %d, size %dx%d)\n",
 		(unsigned int) s1, (unsigned int) pb, (int) rows, (int) cols);
-	printf ("2  create_keyboard     status %08X  (kbd %d)\n",
+	printf ("5  create_keyboard     status %08X  (kbd %d)\n",
 		(unsigned int) s2, (unsigned int) kbd);
-	printf ("3  create_display      status %08X  (id %d)\n",
+	printf ("6  create_display      status %08X  (id %d)\n",
 		(unsigned int) s3, (unsigned int) dsp);
-	printf ("4  paste_display       status %08X\n", (unsigned int) s4);
-	printf ("5  put_chars           status %08X\n", (unsigned int) s5);
-	printf ("6  set_cursor_abs      status %08X\n", (unsigned int) s6);
-	printf ("   sweep put/cursor    status %08X / %08X\n",
-		(unsigned int) w1, (unsigned int) w2);
-	printf ("   sweep read          status %08X\n", (unsigned int) w3);
-	printf ("7  delete_display      status %08X\n", (unsigned int) s8);
-	printf ("8  delete_keyboard     status %08X\n", (unsigned int) s9);
-	printf ("9  delete_pasteboard   status %08X\n", (unsigned int) s10);
-	printf ("terminal restore       status %08X\n", (unsigned int) t5);
-	printf ("cli ctrl restore       status %08X\n", (unsigned int) t6);
-	printf ("terminal deassign      status %08X\n", (unsigned int) t7);
-	printf ("keys seen (%d, %04X ends the sweep):\n",
-		nkeys, 0x1B);
+	printf ("7  paste_display       status %08X\n", (unsigned int) s4);
+	printf ("8  raw setmode         status %08X  (iosb %08X)\n",
+		(unsigned int) t5, (unsigned int) t5iosb);
+	printf ("9  delete_display      status %08X\n", (unsigned int) s8);
+	printf ("10 delete_keyboard     status %08X\n", (unsigned int) s9);
+	printf ("11 delete_pasteboard   status %08X\n", (unsigned int) s10);
+	printf ("12 terminal restore    status %08X  (verified %s)\n",
+		(unsigned int) t7, rest_ok ? "MATCH" : "NOT VERIFIED");
+	printf ("13 cli ctrl restore    status %08X\n", (unsigned int) t9);
+	printf ("14 terminal deassign   status %08X\n", (unsigned int) t10);
+	printf ("configuration: %s\n", cfg_ok ? "VERIFIED" : "FAILED");
+	printf ("keys seen (%d):\n", nkeys);
 	for (i = 0; i < nkeys; i++)
 	{
-		printf ("  key %2d: %04X\n", i + 1, (unsigned int) keys[i]);
+		printf ("  key %2d: cond %08X  code %04X\n", i + 1,
+			(unsigned int) keycond[i], (unsigned int) keys[i]);
 	}
-	return (0);
+	return (cfg_ok ? 0 : 1);
 }
