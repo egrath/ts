@@ -86,12 +86,19 @@ cursor clamps at the marker start and nothing can be written behind it.
   `tests/vms-stubs/` (placeholder values, gate-only) AND the core
   sources with `-DVMS` (their VMS paths), then LINKS everything
   against no-op SMG bodies - a compile-only gate cannot see a
-  missing global definition (the first VAX build's lesson) - cc with
-  `-Wno-dollar-in-identifier-extension` (the SMG$ names need the
-  VMS C '$' idiom), gcc-16 without `-Wpedantic` for io_vms.c (its
-  only possible finding in that file is the mandatory '$' naming).
-  Not part of the default build. Remaining hardware-pass items are
-  in io_vms.c's checklist.
+  missing global definition (the first VAX build's lesson) - AND
+  RUNS `tests/vms-flow.c`, the backend's session state-machine
+  test driven against the stubs (a link-only gate cannot see dead
+  control flow - the dead re-create lesson: the prompt overlay's
+  teardown zeroed have[] and put_text's availability gate cut the
+  re-create off, so every prompt after one session wrote nothing;
+  the test #includes the backend to reach its statics and fails
+  the gate if the open/teardown/re-create chain regresses) - cc
+  with `-Wno-dollar-in-identifier-extension` (the SMG$ names need
+  the VMS C '$' idiom), gcc-16 without `-Wpedantic` for io_vms.c
+  (its only possible finding in that file is the mandatory '$'
+  naming). Not part of the default build. Remaining hardware-pass
+  items are in io_vms.c's checklist.
 - Requirements: a C89 compiler and curses (ncurses on UNIX, PDCurses
   on DOS and Windows — `~/opt/pdcurses`, library `dos/pdcurses.lib`,
   and `~/opt/pdcurses.mingw`, library `wincon/pdcurses.a`).
@@ -252,6 +259,55 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-11 — THE PROMPT WINDOW'S DEAD RE-CREATE fixed (the
+  maintainer's probe verdict: BOTH replicas work, every condition
+  SS$_NORMAL - the fixed replica's session/echo/reveal/second
+  session, all four bisects, and the batched replica (TS's literal
+  flow) show their prompts, and the same run re-verified the raw
+  mode (chk D/E, restore MATCH) - so SMG, the display set, the
+  geometry, the long-lived display and the batch dance are ALL
+  exonerated, and the bug lived in TS's own state). THE ROOT CAUSE:
+  the session teardown deletes the overlay display and zeroes dsp[]
+  AND have[] - but put_text gated on have BEFORE calling
+  prompt_session, so prompt_session's !have re-create branch was
+  UNREACHABLE from its only caller: after one session ended, every
+  prompt-window write returned at the gate with no session and no
+  text, while the status hint (another window) still showed and
+  prompt_key still read keys - the exact reported symptom. THE
+  STARTUP WARNING CONSUMED SESSION 1: warning("new file") is itself
+  a prompt-window write, so the first keystroke's repaint ended the
+  session and every ^O R ever tried was already dead - a working
+  prompt was never once visible. THE IRONY: the probe's fixed
+  replica coded the re-create explicitly - the probe validated the
+  INTENDED design, not the actual code, which is why every probe
+  section passed while TS failed. THE FIX (two edits in io_vms.c):
+  put_text now runs the len gate first and prompt_session BEFORE
+  the availability gate (the re-create becomes reachable; a failed
+  re-create still returns with have==0, so the "prompt stays
+  unavailable" semantics survive; a write to an unavailable window
+  ending a live session matches the any-write-ends-the-session
+  design), and the re-create is TRANSPARENT to the waiting writer -
+  the_create resets wrow/wcol/wattr, so prompt_session saves and
+  restores the pending tracked cursor and attribute around it
+  (without this, warning()'s right-aligned prompts would land at
+  column 0 of every re-created display). ts_term_layout gains the
+  self-heal for free: a failed layout re-create now recovers at the
+  next session's first write. THE GATE LESSON - vmscheck was
+  compile+link only, and NEITHER half can see dead control flow:
+  tests/vms-flow.c joins the gate, BUILT AND RUN against the stubs
+  (it #includes the backend to reach the statics and defines
+  helplines/editlines, since ts.c owns main), driving the exact
+  lifecycle - session 1 opens on the first prompt write, the
+  other-window write tears down, session 2 must RE-CREATE with the
+  pending cursor preserved - and it was verified to BITE: against
+  the reverted gate order it fails the three re-create checks and
+  exits 1, against the fix 9/9. HARDWARE PASS (the maintainer's,
+  pending): rebuild TS.EXE, run on a new file (the warning path),
+  then ^O R - the prompt must appear; a SECOND ^O R must appear (the
+  re-create path); then ^Q F and ^K S. The contingency if it still
+  fails: an in-TS condition display painting the paste's condition
+  onto the status line.
 
 - 2026-12-11 — THE REPLICA CONFESSION: the "reproduction" was the
   probe's own bug, not the TS configuration failing. The first

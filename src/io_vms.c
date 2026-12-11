@@ -313,6 +313,18 @@ static void prompt_session (int w);
  *     display. The tracked state changes only after successful SMG
  *     calls.
  *
+ *     The re-create branch is REACHABLE because put_text runs this
+ *     before its own availability gate: the teardown zeroed
+ *     have[TS_WIN_PROMPT] together with the delete, and the next
+ *     session's first write re-creates the display on demand (the
+ *     first wiring gated on have first, which made this branch dead
+ *     code and killed the prompt window after one session - the
+ *     startup "new file" warning consumed that session, so every
+ *     prompt afterwards wrote nothing). The re-create is transparent
+ *     to the writer: the_create resets the tracked cursor and
+ *     attribute state, so the pending position is saved and
+ *     restored around it.
+ *
  *     The structural operations run OUTSIDE the update batch
  *     (batch_end first, batch_begin after): the first overlay
  *     attempt performed them inside the permanent rendering batch
@@ -325,16 +337,31 @@ static void prompt_session (int w)
 	unsigned long	pr;
 	unsigned long	pc;
 	unsigned long	status;
+	int		srow;			/* the pending cursor, saved	*/
+	int		scol;			/* across a re-create		*/
+	unsigned	sattr;
 
 	if (w == TS_WIN_PROMPT)
 	{
 		if (!have[TS_WIN_PROMPT])
 		{
+			/* The re-create must be TRANSPARENT to the writer
+			 * waiting in put_text: the_create resets the
+			 * tracked cursor and attribute state, so the
+			 * pending position is saved around it. Without
+			 * this every write into a re-created display
+			 * would land at its origin instead. */
+			srow = wrow[TS_WIN_PROMPT];
+			scol = wcol[TS_WIN_PROMPT];
+			sattr = wattr[TS_WIN_PROMPT];
 			if (!(the_create (TS_WIN_PROMPT, 1, TS_COLS,
 				helplines + 2, 0, 0) & 1))
 			{
 				return;			/* the prompt stays unavailable */
 			}
+			wrow[TS_WIN_PROMPT] = srow;
+			wcol[TS_WIN_PROMPT] = scol;
+			wattr[TS_WIN_PROMPT] = sattr;
 		}
 		if (!prompt_pasted)
 		{
@@ -662,7 +689,12 @@ static void terminal_release (void)
  *     int len: the byte count (clipped to the display's width).
  *     unsigned attr: the TS_ATTR_* bits to wear.
  * notes:
- *     The descriptor carries the length; SMG$PUT_CHARS receives the
+ *     The overlay lifecycle runs BEFORE the availability gate: a
+ *     prompt write can re-create the display the previous session
+ *     deleted (prompt_session owns that), and a write to any other
+ *     window ends a live session - the gate must not cut the
+ *     lifecycle off. The descriptor carries the length; SMG$PUT_CHARS
+ *     receives the
  *     start row/column, an absent flags argument (no wrapping - the
  *     editor's geometry never wraps and the write is clipped at the
  *     right edge here), the rendition-set for the requested
@@ -678,11 +710,17 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	unsigned long	col;
 	int	avail;
 
-	if (!have[w] || len <= 0)
+	if (len <= 0)
 	{
 		return;
 	}
-	prompt_session (w);
+	prompt_session (w);		/* The overlay lifecycle first: it
+					 * can re-create the prompt display
+					 * the previous session deleted */
+	if (!have[w])
+	{
+		return;			/* the window stays unavailable */
+	}
 	if (wrow[w] < 0)
 	{
 		wrow[w] = 0;

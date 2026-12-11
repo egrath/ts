@@ -60,7 +60,12 @@ gcccheck :
 # guarded signals, the VMS crash-save names), then LINKS everything
 # against no-op SMG bodies: a compile-only gate cannot see a missing
 # global definition (the first VAX build failed exactly that way on
-# TS_COLS/TS_LINES). tests/vmsprobe.c is compiled too, with the
+# TS_COLS/TS_LINES), and a link-only gate cannot see dead control
+# flow (the second VAX lesson: the prompt overlay's re-create was
+# unreachable through put_text's availability gate, so every prompt
+# after one session wrote nothing) - so tests/vms-flow.c is BUILT AND
+# RUN against the stubs to pin the overlay's open/teardown/re-create
+# state machine. tests/vmsprobe.c is compiled too, with the
 # strict-prototype warnings suppressed - its SMG/sys externs are
 # unprototyped on purpose, and this gate is what catches instrument
 # regressions (undeclared variables, missing includes) before they
@@ -84,10 +89,14 @@ vmscheck :
 	@gcc-16 -c -O2 -std=c89 -Itests/vms-stubs ${SRCDIR}/io_vms.c -o build/vmscheck/io_vms.o
 	@gcc-16 -c -O2 -std=c89 tests/vms-stubs/smgstub.c -o build/vmscheck/smgstub.o
 	@gcc-16 -O2 -std=c89 build/vmscheck/*.o -o build/vmscheck/ts.probe
+	@gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs tests/vms-flow.c -o build/vmscheck/vms-flow.o
+	@gcc-16 -O2 -std=c89 build/vmscheck/vms-flow.o build/vmscheck/smgstub.o -o build/vmscheck/vms-flow
+	@build/vmscheck/vms-flow
 	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
 	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
+	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vms-flow.c -o /dev/null
 	@rm -rf build/vmscheck
-	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS + vmsprobe compile clean, link clean"
+	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS + vmsprobe compile clean, link clean, flow test passed"
 
 
 ${TARGET}	: ${OBJS}

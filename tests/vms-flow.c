@@ -1,0 +1,100 @@
+/* #######################################################################
+ * vms-flow.c - the VMS backend's session state-machine test, the
+ * RUN half of make vmscheck (gate use only, not shipped).
+ * purpose:
+ *     Drive io_vms.c's prompt overlay lifecycle against the no-op
+ *     SMG stubs: the session opens on the first prompt write, the
+ *     first write to another window ends it (the delete-based
+ *     teardown), and the NEXT prompt write must re-create the
+ *     display and open the session again - the exact chain whose
+ *     re-create was dead code through put_text's availability gate
+ *     (the "no input line shown" round: the teardown zeroed have[],
+ *     put_text returned before prompt_session, and the prompt window
+ *     never came back; the startup "new file" warning consumed
+ *     session 1, so no prompt ever displayed again). A compile+link
+ *     gate cannot see dead control flow - this test can.
+ * notes:
+ *     The backend is INCLUDED as source, not linked, so this test
+ *     can see its statics (have[], prompt_pasted, the tracked
+ *     cursor): the state machine is the thing under test. The stubs
+ *     make every SMG call succeed, so this is a control-flow test,
+ *     not an SMG-behavior test - the runtime truth stays the
+ *     maintainer's VAX pass. helplines/editlines are the only core
+ *     globals io_vms.c touches; they are defined here (ts.c is not
+ *     linked - it owns main()).
+ * ####################################################################### */
+
+#include "../src/io_vms.c"
+
+int		helplines = 0;		/* io_vms.c reads this		*/
+int		editlines = 0;		/*   and writes this		*/
+
+static int	checks = 0;		/* the run's own bookkeeping	*/
+static int	fails = 0;
+
+/* #######################################################################
+ * static void check (char *what, int cond)
+ * purpose:
+ *     Record one assertion's result; count the failures.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     char *what: the assertion's description.
+ *     int cond: the asserted condition.
+ * ####################################################################### */
+static void check (char *what, int cond)
+{
+	printf ("%s %s\n", cond ? "ok  " : "FAIL", what);
+	checks++;
+	if (!cond)
+	{
+		fails++;
+	}
+}
+
+/* #######################################################################
+ * int main (void)
+ * purpose:
+ *     Run the overlay lifecycle against the stubs and report.
+ * returns:
+ *     0 when every check passed, 1 otherwise (the gate fails).
+ * ####################################################################### */
+int main (void)
+{
+	ts_term_init ();
+	check ("init creates the prompt display",
+		have[TS_WIN_PROMPT] == 1);
+	check ("init leaves the overlay unpasted", prompt_pasted == 0);
+
+	/* session 1: the startup warning's write opens the overlay. */
+	ts_set_cursor (TS_WIN_PROMPT, 0, 0);
+	ts_addstr (TS_WIN_PROMPT, "new file");
+	check ("the first prompt write opens the session",
+		prompt_pasted == 1);
+	check ("the write lands at the tracked cursor",
+		wcol[TS_WIN_PROMPT] == 8);
+
+	/* the first repaint of another window ends the session and
+	 * deletes the display (the delete-based teardown). */
+	ts_addstr (TS_WIN_EDIT, "x");
+	check ("a write to another window ends the session",
+		prompt_pasted == 0);
+	check ("the session end deletes the overlay display",
+		have[TS_WIN_PROMPT] == 0);
+
+	/* session 2: the re-create path - dead code before the gate
+	 * reorder, the regression this test exists to pin. The
+	 * pending cursor must survive the transparent re-create. */
+	ts_set_cursor (TS_WIN_PROMPT, 0, 12);
+	ts_addstr (TS_WIN_PROMPT, "again");
+	check ("the next prompt write re-creates the display",
+		have[TS_WIN_PROMPT] == 1);
+	check ("the next prompt write opens the session",
+		prompt_pasted == 1);
+	check ("the pending cursor survives the re-create",
+		wcol[TS_WIN_PROMPT] == 17);
+
+	ts_term_done ();
+	printf ("vms-flow: %d checks, %d failed\n", checks, fails);
+	return (fails == 0 ? 0 : 1);
+}
