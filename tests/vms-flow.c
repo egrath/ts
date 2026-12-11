@@ -94,6 +94,30 @@ int main (void)
 	check ("the pending cursor survives the re-create",
 		wcol[TS_WIN_PROMPT] == 17);
 
+	/* The pending teardown - the curses touch-and-repaint timing:
+	 * ts_touch(EDIT) is the mark prompt() leaves; the overlay must
+	 * survive the mark itself (the prompt is being answered), and
+	 * the next non-prompt refresh executes the teardown - how a
+	 * message dismisses on ANY key, even when the cycle writes
+	 * nothing. */
+	ts_touch (TS_WIN_EDIT);
+	check ("the touch alone keeps the overlay up",
+		prompt_pasted == 1);
+	ts_refresh (TS_WIN_EDIT);
+	check ("the marked refresh tears the overlay down",
+		prompt_pasted == 0);
+	check ("the marked refresh deletes the display",
+		have[TS_WIN_PROMPT] == 0);
+	check ("the mark is spent", prompt_pending == 0);
+
+	/* The newline semantics: put_text splits at '\n' with
+	 * waddstr's row advance - the multi-line writers (the ^K I
+	 * info screen) rely on it. */
+	ts_set_cursor (TS_WIN_EDIT, 3, 0);
+	ts_addstr (TS_WIN_EDIT, "one\ntwo");
+	check ("the newline advances the tracked row",
+		wrow[TS_WIN_EDIT] == 4 && wcol[TS_WIN_EDIT] == 3);
+
 	ts_term_done ();
 	printf ("vms-flow: %d checks, %d failed\n", checks, fails);
 	return (fails == 0 ? 0 : 1);

@@ -263,6 +263,7 @@ static int pb_ok = 0;		/* the pasteboard was created	*/
 static int kbd_ok = 0;		/* the keyboard was created	*/
 static int batch_active = 0;	/* an update batch is open	*/
 static int prompt_pasted = 0;	/* the prompt overlay is up	*/
+static int prompt_pending = 0;	/* the edit must show again	*/
 
 /* The raw-input mode state: the assigned terminal channel, the
  * original characteristics (captured before SMG initialization
@@ -301,8 +302,36 @@ static unsigned long the_create (int w, int rows, int cols,
 	int srow, int scol, int paste);
 static int the_key (int k);
 static int kbd_eof (unsigned long status);
+static void prompt_teardown (void);
 static void prompt_session (int w);
 
+/* #######################################################################
+ * static void prompt_teardown (void)
+ * purpose:
+ *     End the prompt overlay session: delete the pasted overlay
+ *     display (SMG repaints the revealed edit row natively) and
+ *     clear the tracked state. Idempotent - nothing happens when no
+ *     session is up.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The delete runs outside the update batch (batch_end first,
+ *     batch_begin after) - the structural-operation pattern.
+ * ####################################################################### */
+static void prompt_teardown (void)
+{
+	if (prompt_pasted)
+	{
+		batch_end ();
+		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
+		dsp[TS_WIN_PROMPT] = 0;
+		have[TS_WIN_PROMPT] = 0;
+		prompt_pasted = 0;
+		batch_begin ();
+	}
+}
 /* #######################################################################
  * static void prompt_session (int w)
  * purpose:
@@ -391,15 +420,11 @@ static void prompt_session (int w)
 		}
 		return;
 	}
-	if (prompt_pasted)
-	{
-		batch_end ();
-		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
-		dsp[TS_WIN_PROMPT] = 0;
-		have[TS_WIN_PROMPT] = 0;
-		prompt_pasted = 0;
-		batch_begin ();
-	}
+	prompt_teardown ();		/* A write to another window ends
+					 * the session (the primary
+					 * trigger); the pending mark is
+					 * spent either way */
+	prompt_pending = 0;
 }
 /* #######################################################################
  * static unsigned long the_rend (unsigned attr)
@@ -712,7 +737,10 @@ static void terminal_release (void)
  *     editor's geometry never wraps and the write is clipped at the
  *     right edge here), the rendition-set for the requested
  *     rendition, and absent rendition-complement/character-set. The
- *     tracked cursor advances only after a successful write.
+ *     tracked cursor advances only after a successful write. The
+ *     write splits at newline bytes with waddstr's semantics: the
+ *     '\n' advances the tracked row and resets the column, so the
+ *     core's multi-line writers render as they do on curses.
  * ####################################################################### */
 static void put_text (int w, char *s, int len, unsigned attr)
 {
@@ -722,6 +750,8 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	unsigned long	row;
 	unsigned long	col;
 	int	avail;
+	int	run;			/* the scan up to the next '\n'	*/
+	int	seg;			/* the written (clipped) part	*/
 
 	if (len <= 0)
 	{
@@ -742,29 +772,51 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	{
 		wcol[w] = 0;
 	}
-	avail = TS_COLS - wcol[w];
-	if (avail <= 0)
+	while (len > 0)
 	{
-		return;				/* past the right edge: clip */
+		/* The write splits at newline bytes exactly as curses'
+		 * waddstr does: the '\n' advances the row instead of
+		 * landing as a cell - the core's multi-line writers
+		 * (the ^K I info screen's fields) rely on that. */
+		run = 0;
+		while (run < len && s[run] != '\n')
+		{
+			run++;
+		}
+		seg = run;
+		avail = TS_COLS - wcol[w];
+		if (seg > avail)
+		{
+			seg = avail;		/* past the right edge: clip */
+		}
+		if (seg > 0)
+		{
+			d.dsc$w_length = (unsigned short) seg;
+			d.dsc$b_dtype = DSC$K_DTYPE_T;
+			d.dsc$b_class = DSC$K_CLASS_S;
+			d.dsc$a_pointer = s;
+			row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
+			col = (unsigned long) (wcol[w] + 1);
+			rend = the_rend (attr);
+			status = smg$put_chars (&dsp[w], &d, &row, &col,
+				0, &rend, 0, 0);
+			if (!(status & 1))
+			{
+				return;			/* no cursor advance after
+							 * a failure */
+			}
+			wcol[w] += seg;
+		}
+		s += run;
+		len -= run;
+		if (len > 0)			/* s[0] == '\n' */
+		{
+			wrow[w]++;		/* waddstr's row advance	*/
+			wcol[w] = 0;
+			s++;
+			len--;
+		}
 	}
-	if (len > avail)
-	{
-		len = avail;
-	}
-	d.dsc$w_length = (unsigned short) len;
-	d.dsc$b_dtype = DSC$K_DTYPE_T;
-	d.dsc$b_class = DSC$K_CLASS_S;
-	d.dsc$a_pointer = s;
-	row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
-	col = (unsigned long) (wcol[w] + 1);
-	rend = the_rend (attr);
-	status = smg$put_chars (&dsp[w], &d, &row, &col,
-		0, &rend, 0, 0);
-	if (!(status & 1))
-	{
-		return;				/* no cursor advance after a failure */
-	}
-	wcol[w] += len;
 }
 /* #######################################################################
  * static void place_cursor (int w)
@@ -1101,6 +1153,32 @@ void ts_term_done (void)
 	pcount = 0;				/* the pushback dies too */
 }
 /* #######################################################################
+ * void ts_term_recover (void)
+ * purpose:
+ *     Re-enter the backend after the core ran an external process
+ *     on the terminal (the shell escape): do_shell tears the whole
+ *     backend down (ts_term_done) before spawning so the command
+ *     owns the terminal, and calls this once it has its ENTER.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The full re-initialization: ts_term_init is re-runnable after
+ *     a ts_term_done (every ownership flag and id was cleared), so
+ *     the pasteboard, the keyboard, the raw-input mode and the
+ *     displays come up exactly as at startup - and a failure is
+ *     fatal exactly as at startup (an editor without a terminal
+ *     cannot continue). The curses backend implements this as a
+ *     NO-OP: old curses re-enters itself at the next refresh, the
+ *     endwin/system/refresh shell-out idiom the 1995 original
+ *     relied on.
+ * ####################################################################### */
+void ts_term_recover (void)
+{
+	ts_term_init ();
+}
+/* #######################################################################
  * void ts_set_cursor (int w, int row, int col)
  * purpose:
  *     Position the cursor in window w (0-based row/col in the
@@ -1350,12 +1428,22 @@ void ts_copy_bg (void)
  * parameters:
  *     int w: the ts_win window.
  * notes:
- *     No-op on SMG: the prompt is not a second window over the edit
- *     display, so there is no overlay bookkeeping to refresh.
+ *     THE OVERLAY'S DISMISSAL MARK on the edit window: prompt()
+ *     ends with this touch, and on curses the next main-loop flush
+ *     repaints the edit over the prompt's leftovers - the message
+ *     disappears on ANY key, whether or not the cycle wrote
+ *     anything. The SMG mirror: the touch arms prompt_pending, and
+ *     the next refresh/update of any window other than the prompt
+ *     executes the teardown (see ts_refresh/ts_update). The touch
+ *     alone never tears down - the prompt stays visible while it
+ *     is being answered.
  * ####################################################################### */
 void ts_touch (int w)
 {
-	(void) w;
+	if (w == TS_WIN_EDIT)
+	{
+		prompt_pending = 1;
+	}
 }
 /* #######################################################################
  * void ts_update (int w)
@@ -1370,10 +1458,19 @@ void ts_touch (int w)
  * notes:
  *     No-op on SMG: virtual display writes are always virtual; the
  *     physical output happens once, when the update batch is ended.
+ *     A pending overlay dismissal (ts_touch) is executed here when
+ *     w is not the prompt window - the curses timing of "the edit
+ *     repaints over the prompt at the next flush". display()'s tail
+ *     updates the edit window, so every main-loop cycle spends the
+ *     mark, written or not.
  * ####################################################################### */
 void ts_update (int w)
 {
-	(void) w;
+	if (w != TS_WIN_PROMPT && prompt_pending)
+	{
+		prompt_teardown ();
+		prompt_pending = 0;
+	}
 }
 /* #######################################################################
  * void ts_flush (void)
@@ -1409,10 +1506,19 @@ void ts_flush (void)
  *     int w: the ts_win window.
  * notes:
  *     The status and ruler windows still never own the cursor (the
- *     leaveok contract, place_cursor()).
+ *     leaveok contract, place_cursor()). A pending overlay
+ *     dismissal (ts_touch) is executed before the flush when w is
+ *     not the prompt window - key_scan's warning-dismissal refresh
+ *     of the edit window lands here, which is how a message
+ *     disappears on ANY key even when the cycle writes nothing.
  * ####################################################################### */
 void ts_refresh (int w)
 {
+	if (w != TS_WIN_PROMPT && prompt_pending)
+	{
+		prompt_teardown ();
+		prompt_pending = 0;
+	}
 	place_cursor (w);
 	batch_end ();
 	batch_begin ();

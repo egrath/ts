@@ -196,8 +196,9 @@ cursor clamps at the marker start and nothing can be written behind it.
   blocks.c has `blk_clamp`; files.c has `shell_escape`; ts.c has
   `do_alloc`; io_vms.c has `the_display`, `the_rend`, `put_text`,
   `place_cursor`, `the_output`, `the_create`, `the_key`,
-  `prompt_session`, `batch_begin`, `batch_end`, `terminal_save`,
-  `terminal_raw`, `terminal_restore`, `terminal_release`, `kbd_eof`
+  `prompt_session`, `prompt_teardown`, `batch_begin`, `batch_end`,
+  `terminal_save`, `terminal_raw`, `terminal_restore`,
+  `terminal_release`, `kbd_eof`
   - and the
   `alarm_*_hlp` trampolines in command.c, covered by their own rule
   below; new static helpers belong in this list).
@@ -262,6 +263,52 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-11 — THE FOUR-BUG ROUND (the maintainer's list after the
+  prompt/^Z fixes verified working). BUG 2 (^K I renders one wrapped
+  line): put_text did not implement '\n' - curses' waddstr advances
+  the row on the byte, the SMG backend wrote it as a cell, so the
+  info screen's fields concatenated. FIX: put_text splits the write
+  at newline bytes with waddstr's exact semantics (the run up to the
+  '\n' is written and clipped per segment, the newline advances the
+  tracked row and resets the column). BUGS 3+4b (messages linger
+  until text is typed; the ^KQ abandon prompt's N does not restore
+  the line): ONE root - the overlay teardown depended on an
+  other-window WRITE, but the curses dismissal works via prompt()'s
+  ts_touch(TS_WIN_EDIT) + the main loop's ALWAYS-running flush (the
+  touched edit repaints over the prompt on ANY key, written or
+  not). THE FIX - the curses timing mirrored: ts_touch(EDIT) arms
+  prompt_pending; the next ts_refresh/ts_update of any window other
+  than the prompt executes the teardown (prompt_teardown, extracted
+  from prompt_session's else branch; the write trigger stays as the
+  primary, the pending is the gap filler). key_scan's
+  warning-dismissal ts_refresh(EDIT) lands there (the "new file"
+  disappears on ANY key), and display()'s head stat_print ->
+  ts_refresh(STATUS) lands there too - the ^KQ/N restore is
+  immediate. BUG 1 (^K! hangs at "Press ENTER to return"): do_shell
+  tears the WHOLE backend down (ts_term_done) before system() - the
+  1995 original's endwin/system/fgets shape, which works on curses
+  because curses re-enters itself at the next refresh; SMG has no
+  such implicit re-entry, so the "hang" was the main loop spinning
+  on a dead backend (reads failing -1 forever, writes no-ops).
+  FIX: the ts_ surface gains ts_term_recover - called by do_shell
+  after the ENTER, UNCONDITIONALLY (no new #ifdef; the quartet rule
+  untouched): a NO-OP on curses (the historical refresh-re-entry
+  idiom, unchanged), the full ts_term_init on VMS (re-runnable
+  after a done: every ownership flag and id was cleared) - and
+  do_shell's own disp_mode=dpage repaints the fresh displays.
+  BUG 4a (the overlay blanks the edit row under a prompt - the
+  curses prompt window is transparent via ts_copy_bg, the SMG
+  overlay is opaque): DEFERRED by the maintainer's call; the known
+  fix shape is a real ts_copy_bg reading the edit display's first
+  row via SMG$READ_FROM_DISPLAY into the overlay (its 5.5
+  availability is the open question) - recorded in Known issues.
+  THE FLOW TEST pins the new behaviors: 14 checks - the touch alone
+  keeps the overlay, the marked refresh tears it down, the mark is
+  spent, and the newline advances the tracked row. HARDWARE PASS:
+  the maintainer's RUN TS.EXE - ^K I's fields on their own rows,
+  "new file" dismissing on any key, the ^KQ/N line restore, and
+  ^K! returning after ENTER (then a dpage repaint).
 
 - 2026-12-11 — THE 'e' GHOST CLOSED, THE Ctrl+Z EOF FIXED. THE 'e'
   INVESTIGATION'S END (the maintainer's bisect + recovery): 'e'
@@ -2240,6 +2287,17 @@ cursor clamps at the marker start and nothing can be written behind it.
   guards it (screen-stream check — the saved file alone hid the bug).
 
 ## Known issues / notes (not yet fixed)
+
+- **VMS: the prompt overlay is opaque** (cosmetic, deferred by the
+  maintainer's call): a prompt over a full edit row blanks the row
+  under it, where the curses prompt window shows the row's text
+  through its unwritten cells (ts_copy_bg copies the edit's cells
+  under it). The faithful fix would be a real `ts_copy_bg` on SMG:
+  read the edit display's first-row cells (`SMG$READ_FROM_DISPLAY`)
+  into the overlay before the prompt's text. Open question:
+  whether 5.5's SMGSHR exports `SMG$READ_FROM_DISPLAY` at all (a
+  link-resolves question, like `SMG$UPDATE_DISPLAY` was - the probe
+  can answer it in one run).
 
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see

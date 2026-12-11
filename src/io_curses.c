@@ -223,6 +223,26 @@ void ts_term_done (void)
 	endwin ();
 }
 /* #######################################################################
+ * void ts_term_recover (void)
+ * purpose:
+ *     Re-enter the backend after the core ran an external process
+ *     on the terminal (the shell escape's teardown/spawn/ENTER).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     NO-OP on curses: the endwin/system/refresh shell-out idiom of
+ *     the 1995 original relies on curses re-entering itself at the
+ *     next refresh - nothing is called between ts_term_done and the
+ *     main loop's next flush. The SMG backend has no such implicit
+ *     re-entry (ts_term_done deletes its objects), so it
+ *     reimplements this as the full ts_term_init; see io_vms.c.
+ * ####################################################################### */
+void ts_term_recover (void)
+{
+}
+/* #######################################################################
  * void ts_set_cursor (int w, int row, int col)
  * purpose:
  *     Position the cursor in window w (0-based row/col in the

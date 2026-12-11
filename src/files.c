@@ -832,6 +832,9 @@ void do_shell (void)
 			fputs (" Press ENTER to return to TextStar: ", stderr);
 			fgets (commands, 255, stdin);
 		}
+		ts_term_recover ();	/* Re-enter the backend after the
+					 * spawn (a no-op where curses
+					 * re-enters at the next refresh) */
 	}
 }
 

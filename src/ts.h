@@ -389,6 +389,7 @@ extern	int	TS_COLS, TS_LINES;
 extern void ts_term_init (void);		/* curses in, windows, modes */
 extern void ts_term_layout (void);		/* window geometry (help mode) */
 extern void ts_term_done (void);		/* endwin */
+extern void ts_term_recover (void);		/* re-enter after a shell-out */
 extern void ts_set_cursor (int w, int row, int col);
 extern void ts_attr_set (int w, unsigned attr);	/* the window's attr state */
 extern void ts_attr_on (int w, unsigned attr);
