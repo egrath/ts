@@ -633,6 +633,93 @@ int main (void)
 		printf (" 20  end (the flush)  = %08X\n", (unsigned int) e6);
 	}
 
+	/* The TS-replica ladder: the backend's EXACT display set and
+	 * session sequence - the status, ruler and edit displays pasted,
+	 * the 1-row prompt display created UNPASTED (long-lived, the
+	 * suspect pattern), the edit text painted, and the prompt session
+	 * driven exactly as the backend drives it: the overlay pasted at
+	 * the edit display's first row, the prompt text, the echo write,
+	 * the session end (the overlay deleted), the second session.
+	 * Every phase pauses for a keystroke; the condition values of the
+	 * paste and the delete are reported at the end. */
+	if (s1 & 1)
+	{
+		unsigned long	rp_status;
+		unsigned long	rp_ruler;
+		unsigned long	rp_edit;
+		unsigned long	rp_prompt;
+		unsigned long	rp_rows;
+		unsigned long	rp_paste;
+		unsigned long	rp_del;
+
+		rp_status = 0;
+		rp_ruler = 0;
+		rp_edit = 0;
+		rp_prompt = 0;
+		rp_rows = 21;
+		rp_paste = 0;
+		rp_del = 0;
+		smg$create_virtual_display (&one, &cols, &rp_status);
+		row = 1;
+		col = 1;
+		smg$paste_virtual_display (&rp_status, &pb, &row, &col);
+		smg$create_virtual_display (&one, &cols, &rp_ruler);
+		row = 2;
+		col = 1;
+		smg$paste_virtual_display (&rp_ruler, &pb, &row, &col);
+		smg$create_virtual_display (&rp_rows, &cols, &rp_edit);
+		row = 3;
+		col = 1;
+		smg$paste_virtual_display (&rp_edit, &pb, &row, &col);
+		probe_line (&rp_edit, 1, 1, "EDIT: THE TEXT IS HERE");
+		probe_line (&rp_edit, 2, 1, "the TS-replica: the prompt display is long-lived UNPASTED");
+		probe_line (&rp_edit, 3, 1, "1: the prompt session (the paste at row 3) - key");
+		probe_line (&rp_edit, 4, 1, "2: the echo write - key");
+		probe_line (&rp_edit, 5, 1, "3: the session end (the overlay deleted) - key");
+		probe_line (&rp_edit, 6, 1, "4: the second session - key");
+		probe_line (&rp_edit, 7, 1, "press a key after each step; watch row 3");
+
+		/* the prompt session: the overlay pasted at the edit display's
+		 * first row, the prompt text written onto it. */
+		row = 3;
+		col = 1;
+		rp_paste = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
+		probe_line (&rp_prompt, 1, 1, "PROMPT: Right margin [0]: ");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the echo write. */
+		probe_line (&rp_prompt, 1, 26, "50");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the session end: the overlay deleted - the reveal. */
+		rp_del = smg$delete_virtual_display (&rp_prompt);
+		rp_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		/* the second session. */
+		row = 3;
+		col = 1;
+		rp_paste = smg$paste_virtual_display (&rp_prompt, &pb, &row, &col);
+		probe_line (&rp_prompt, 1, 1, "PROMPT: (the second session) ");
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+		rp_del = smg$delete_virtual_display (&rp_prompt);
+		rp_prompt = 0;
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		smg$delete_virtual_display (&rp_edit);
+		smg$delete_virtual_display (&rp_ruler);
+		smg$delete_virtual_display (&rp_status);
+		printf ("TS-replica:\n");
+		printf ("  the overlay paste   = %08X\n", (unsigned int) rp_paste);
+		printf ("  the overlay delete  = %08X\n", (unsigned int) rp_del);
+		printf ("  the observations: row 3 at each pause\n");
+	}
+
 
 	/* Steps 6-9: sense the CURRENT (post-SMG) characteristics, modify
 	 * them (TTSYNC off, PASTHRU on), apply, and read back for

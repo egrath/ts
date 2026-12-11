@@ -253,6 +253,30 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The TS-replica ladder added to vmsprobe.c (the
+  maintainer's batched-ladder report: ALL SIX STEPS WORK on the
+  target - the in-batch creation/paste/paint/delete/reveal and the
+  second session - so the SMG batching and the overlay mechanism are
+  exonerated, and the problem is in the difference between the
+  probe's sequence and TS's backend flow). THE REPLICA: the backend's
+  EXACT display set and session sequence - the status, ruler and
+  edit displays pasted at TS's positions, the 1-row prompt display
+  created UNPASTED (long-lived, the suspect pattern), the edit text
+  painted, and the prompt session driven exactly as the backend
+  drives it: the overlay pasted at the edit display's first row, the
+  prompt text, the echo write, the session end (the overlay
+  deleted), the second session. Every phase pauses for a keystroke;
+  the paste's and the delete's condition values are reported at the
+  end. THE AUDIT CANDIDATES the replica discriminates: the prompt
+  display's lifetime (long-lived unpasted vs fresh), the paste's
+  condition value (silently discarded in the backend), the z-order.
+  The parallel candidate fix (the cheapest, highest probability): the
+  prompt display's lifecycle becomes PER-SESSION (created at the
+  session start, deleted at the session end - the probe's proven
+  create-then-paste pattern), eliminating the long-lived unpasted
+  display entirely. io_vms.c unchanged this round - the replica's
+  result picks the fix.
+
 - 2026-12-11 — The batched overlay ladder added to vmsprobe.c (the
   maintainer's sweep report: the raw mode FULLY verified - all 25
   Ctrl keys delivered 0001-0019, the characteristics applied and
