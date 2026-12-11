@@ -117,6 +117,24 @@ int main (void)
 		have[TS_WIN_PROMPT] == 0);
 	check ("the mark is spent", prompt_pending == 0);
 
+	/* The chained-message case (the ^K- hint's session still open
+	 * while its menu key is read, the abandon prompt landing at a
+	 * different column): the session must FOLLOW the new column -
+	 * writing into the hint's tiny overlay would put the message
+	 * at a negative offset and smg$put_chars would swallow it. */
+	ts_set_cursor (TS_WIN_PROMPT, 0, 74);
+	ts_addstr (TS_WIN_PROMPT, "hint");
+	check ("the menu hint opens its own overlay",
+		prompt_pasted == 1 && wox[TS_WIN_PROMPT] == 74);
+	ts_set_cursor (TS_WIN_PROMPT, 0, 45);
+	ts_addstr (TS_WIN_PROMPT, "chained");
+	check ("the chained message re-creates the overlay at its column",
+		prompt_pasted == 1 && wox[TS_WIN_PROMPT] == 45);
+	check ("the chained message writes at a valid in-span offset",
+		wcol[TS_WIN_PROMPT] >= wox[TS_WIN_PROMPT]
+		&& wcol[TS_WIN_PROMPT] - wox[TS_WIN_PROMPT]
+		< wwid[TS_WIN_PROMPT]);
+
 	/* The newline semantics: put_text splits at '\n' with
 	 * waddstr's row advance - the multi-line writers (the ^K I
 	 * info screen) rely on it. */

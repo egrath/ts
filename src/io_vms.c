@@ -392,6 +392,23 @@ static void prompt_session (int w)
 
 	if (w == TS_WIN_PROMPT)
 	{
+		if (prompt_pasted
+			&& (wcol[TS_WIN_PROMPT] < wox[TS_WIN_PROMPT]
+			|| wcol[TS_WIN_PROMPT] >= wox[TS_WIN_PROMPT]
+			+ wwid[TS_WIN_PROMPT]))
+		{
+			/* A CHAINED MESSAGE at a different column: the
+			 * ^K- menu hint's session is still open while
+			 * its menu key is read (reads never end a
+			 * session), and the abandon prompt now lands
+			 * LEFT of the hint's tiny overlay - the write's
+			 * offset into it would be negative, smg$put_chars
+			 * would fail, and the message would be swallowed
+			 * (the old full-width geometry masked this by
+			 * accident). The session FOLLOWS the prompt's
+			 * own geometry: out-of-span means re-create. */
+			prompt_teardown ();
+		}
 		if (!prompt_pasted)
 		{
 			/* THE OVERLAY'S GEOMETRY (the transparency fix,
@@ -858,7 +875,10 @@ static void put_text (int w, char *s, int len, unsigned attr)
  * notes:
  *     The status and ruler windows NEVER own the cursor (their
  *     refreshes must not move it - the flicker fix); the edit and
- *     prompt windows are editing surfaces and do. The coordinates
+ *     prompt windows are editing surfaces and do - and a window
+ *     without a display (the prompt between its per-session
+ *     lifetimes) never does: set_cursor_abs on display id 0 is a
+ *     silent SMG failure. The coordinates
  *     are clamped into the edit display: a logical cursor standing
  *     immediately beyond the last column must not produce an
  *     invalid SMG row/column.
@@ -868,7 +888,7 @@ static void place_cursor (int w)
 	unsigned long	row;
 	unsigned long	col;
 
-	if (w == TS_WIN_STATUS || w == TS_WIN_RULER)
+	if (w == TS_WIN_STATUS || w == TS_WIN_RULER || !have[w])
 	{
 		return;
 	}

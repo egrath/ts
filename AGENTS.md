@@ -264,6 +264,46 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — THE CHAINED-MESSAGE FIX (the maintainer's report
+  after the FULL rebuild: ^K! now repaints clean, but the Y/N
+  messages - ^KQ abandon, ^KS overwrite - are not shown at all; a
+  REAL regression of the 4a geometry round, not the chimeric
+  build). THE ROOT: a CHAINED SESSION - pressing ^K paints the
+  menu hint via warning("^K-") (command.c 285), which with the
+  per-session geometry opens a 6-wide overlay at column ~74, and
+  the session SURVIVES the menu key's read (reads never end a
+  session - that is what keeps a prompt visible while it is
+  answered); the abandon prompt then lands at column ~45, and
+  prompt_session saw prompt_pasted == 1 and skipped the create
+  entirely - the message wrote into the hint's tiny overlay at the
+  offset 45-74+1 = NEGATIVE, smg$put_chars failed, and "no cursor
+  advance after a failure" swallowed the message invisibly. THE
+  OLD FULL-WIDTH GEOMETRY masked the chaining by accident (col 45
+  was inside the col-0 overlay), and prompt_st prompts never
+  chained (their status-hint writes tear the stale session down
+  before the prompt paints) - which is why only the prompt_key
+  Y/N messages died. THE FIX: THE SESSION FOLLOWS THE PROMPT'S
+  COLUMN - prompt_session tears the session down when the pending
+  write falls OUTSIDE the current overlay's span (wcol < wox ||
+  wcol >= wox + wwid) and re-creates at the new column; in-span
+  writes reuse the session exactly as before. HYGIENE in the same
+  round: place_cursor gains a have[w] guard - between the
+  per-session lifetimes dsp[PROMPT] is 0 and wait_key's read was
+  calling smg$set_cursor_abs on display id 0 (a silent SMG failure
+  on the target; the pre-4a design always had a display). THE
+  FLOW TEST pins the chain: 20 checks - the hint opens its own
+  overlay at column 74, the chained message re-creates at column
+  45, and the write lands at a valid in-span offset. HARDWARE
+  PASS: ^KQ over a full line (the message beside the text, N
+  restoring), ^KS on an existing file (the overwrite prompt), and
+  the ESC-substitute hints - all the chained classes. THE
+  REBUILD-SCOPE LESSON from the same exchange: the manual VAX
+  build has no dependency tracking - this core-touching round
+  needed display.c/files.c/ts.h transferred and recompiled too,
+  and a partial rebuild links a working chimera (the new backend
+  against stale core objects) whose symptoms look like code bugs;
+  transfer ALL changed files, or all sources, per round.
+
 - 2026-12-11 — THE SHELL-RETURN REPAINT + BUG 4a'S GEOMETRY FIX. THE
   GARBLED RETURN (the maintainer's report: after ^K! returns, the
   screen must be redrawn once - the ruler missing): the re-entry
