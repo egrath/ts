@@ -42,7 +42,10 @@
  *     needed no explicit shareable-image option). descrip.h and
  *     smgdef.h ship with DEC C, and smgdef.h carries the
  *     SMG$K_TRM_* codes; smgtrm.h does not exist on this install
- *     (hardware-verified, see the checklist).
+ *     (hardware-verified, see the checklist). If pasteboard
+ *     creation misbehaves at runtime, relink with
+ *     SYS$LIBRARY:SMGSHR.EXE/SHARE appended (DIR SYS$LIBRARY:SMG*
+ *     for the exact image name) to pin the SMG binding explicitly.
  *
  *     HARDWARE-PASS CHECKLIST (what cannot be verified off the VAX):
  *     - RESOLVED 2026-12-11: smgtrm.h does not exist on the target,
@@ -395,6 +398,8 @@ void ts_term_init (void)
 	if (!(status & 1) || rows < 1 || cols < 1)
 	{
 		fprintf (stderr, "TextStar: cannot set up the terminal (SMG pasteboard).\n");
+		fprintf (stderr, "TextStar: SMG status = %08X, size = %dx%d\n",
+			(unsigned int) status, rows, cols);
 		exit (1);
 	}
 

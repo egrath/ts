@@ -253,6 +253,25 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — First RUN attempt: the image links clean (all core
+  files compiled error-free on DEC C 6.4, the link needed no
+  explicit option file) but dies at startup with "cannot set up
+  the terminal (SMG pasteboard)" - smg$create_pasteboard returned
+  a failure status or a bogus size (that message fires on both).
+  Environment: the console OPA0: (VT102, owner SYSTEM, 80x24,
+  interactive) - a normal SMG-capable terminal, so a plain
+  "environment says no" is less likely and two suspects remain: a
+  real condition value naming the reason, or status-OK-with-
+  size-0 (the pasteboard-creation arguments not landing). The
+  diagnostic is in the tree: ts_term_init now prints the SMG
+  condition value (hex) and the returned size before exiting. The
+  10-of-11 implicit SMG resolution from the link is also still
+  unexplained, so the recommended cross-check relink appends
+  SYS$LIBRARY:SMGSHR.EXE/SHARE (DIR SYS$LIBRARY:SMG* for the exact
+  image name) to pin the SMG binding - if the implicit binding was
+  wrong, this fixes it outright. Next run names the cause; the
+  status value decodes the rest.
+
 - 2026-12-11 — The first VAX build (the maintainer's DEC C 6.4 pass
   on OpenVMS 5.5; every core file compiled error-free), three
   findings, all fixed in this round: (1) smgtrm.h does not exist on
