@@ -253,6 +253,22 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — vmsprobe.c brought under the gate (the maintainer's
+  target-compile report: undeclared w1/w2 and an implicit strlen -
+  both real, both invisible to vmscheck because the probe was not
+  compiled by it). THE FIXES: <string.h> included (strlen was
+  implicit - informational on DEC C but wrong), w1/w2 declared (the
+  sweep's put/cursor statuses were set and printed but never
+  declared - only w3 was), the unused $DESCRIPTOR title/sweep
+  removed (their texts had moved into probe_line literals), and
+  t5/t6/t7 initialized (the teardown statuses printed on skipped
+  paths - gcc's -Wmaybe-uninitialized). THE GATE CHANGE: vmscheck
+  now compiles vmsprobe.c too (cc with -Wno-strict-prototypes
+  -Wno-deprecated-non-prototype for its deliberate unprototyped
+  externs; gcc-16 with -Wall -Wextra -Werror, which does not flag
+  them) - the first gate run caught all six findings above, so
+  instrument regressions stop reaching the VAX.
+
 - 2026-12-11 — vmsprobe.c redesigned (the maintainer's report: the
   collected end-of-run report was counterintuitive) - and it caught
   a real probe bug: the raw-mode IO$_SETMODE step was MISSING from

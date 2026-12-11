@@ -60,7 +60,11 @@ gcccheck :
 # guarded signals, the VMS crash-save names), then LINKS everything
 # against no-op SMG bodies: a compile-only gate cannot see a missing
 # global definition (the first VAX build failed exactly that way on
-# TS_COLS/TS_LINES). The runtime truth is the maintainer's OpenVMS
+# TS_COLS/TS_LINES). tests/vmsprobe.c is compiled too, with the
+# strict-prototype warnings suppressed - its SMG/sys externs are
+# unprototyped on purpose, and this gate is what catches instrument
+# regressions (undeclared variables, missing includes) before they
+# reach the VAX. The runtime truth is the maintainer's OpenVMS
 # hardware pass. The VMS routine names contain '$' (the VMS C
 # idiom), so the dollar warning is suppressed for clang by name;
 # gcc-16 has no individual switch (the warning is part of -Wpedantic)
@@ -68,7 +72,7 @@ gcccheck :
 # can find here is the mandatory '$' naming. -Wall -Wextra -Werror
 # still apply.
 vmscheck :
-	cc -c ${CFLAGS} -Wno-dollar-in-identifier-extension -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
+	cc -c ${CFLAGS} -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
 	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
 	for f in command data display edit ts help macro search blocks files; do \
 		gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS ${SRCDIR}/$$f.c -o /dev/null || exit 1; \
@@ -80,8 +84,10 @@ vmscheck :
 	@gcc-16 -c -O2 -std=c89 -Itests/vms-stubs ${SRCDIR}/io_vms.c -o build/vmscheck/io_vms.o
 	@gcc-16 -c -O2 -std=c89 tests/vms-stubs/smgstub.c -o build/vmscheck/smgstub.o
 	@gcc-16 -O2 -std=c89 build/vmscheck/*.o -o build/vmscheck/ts.probe
+	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
+	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
 	@rm -rf build/vmscheck
-	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS compile clean, link clean"
+	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS + vmsprobe compile clean, link clean"
 
 
 ${TARGET}	: ${OBJS}

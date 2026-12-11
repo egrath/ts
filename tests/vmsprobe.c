@@ -26,6 +26,7 @@
  * ####################################################################### */
 
 #include <stdio.h>
+#include <string.h>
 #include <descrip.h>
 #include <iodef.h>
 #include <ttdef.h>
@@ -123,8 +124,6 @@ static void probe_flush (unsigned long *pb)
 int main (void)
 {
 	$DESCRIPTOR (ttdev, "SYS$COMMAND:");
-	$DESCRIPTOR (title, "TextStar SMG probe");
-	$DESCRIPTOR (sweep, "SWEEP: press the Ctrl keys; ESC ends");
 	unsigned short	iosb[4];
 	unsigned long	tt_saved[5];
 	unsigned long	newmode[5];
@@ -137,8 +136,7 @@ int main (void)
 	unsigned long	t5;
 	unsigned long	t6;
 	unsigned long	t7;
-	unsigned long	s1;
-	unsigned long	s2;
+	unsigned long	s1;	unsigned long	s2;
 	unsigned long	s3;
 	unsigned long	s4;
 	unsigned long	s5;
@@ -146,6 +144,8 @@ int main (void)
 	unsigned long	s8;
 	unsigned long	s9;
 	unsigned long	s10;
+	unsigned long	w1;
+	unsigned long	w2;
 	unsigned long	w3;
 	unsigned long	pb;
 	unsigned long	kbd;
@@ -179,6 +179,7 @@ int main (void)
 	nkeys = 0;
 	s1 = s2 = s3 = s4 = s5 = s6 = s8 = s9 = s10 = 0;
 	w1 = w2 = w3 = 0;
+	t1 = t2 = t3 = t4 = t5 = t6 = t7 = 0;
 
 	/* Phase A - the terminal configuration, reported immediately
 	 * (SMG does not own the screen yet, printf is safe here). */
@@ -346,6 +347,8 @@ int main (void)
 	printf ("4  paste_display       status %08X\n", (unsigned int) s4);
 	printf ("5  put_chars           status %08X\n", (unsigned int) s5);
 	printf ("6  set_cursor_abs      status %08X\n", (unsigned int) s6);
+	printf ("   sweep put/cursor    status %08X / %08X\n",
+		(unsigned int) w1, (unsigned int) w2);
 	printf ("   sweep read          status %08X\n", (unsigned int) w3);
 	printf ("7  delete_display      status %08X\n", (unsigned int) s8);
 	printf ("8  delete_keyboard     status %08X\n", (unsigned int) s9);
