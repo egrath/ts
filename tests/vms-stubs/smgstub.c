@@ -37,6 +37,11 @@ int smg$paste_virtual_display (unsigned long *id, unsigned long *pb,
 	return (1);
 }
 
+int smg$unpaste_virtual_display (unsigned long *id)
+{
+	return (1);
+}
+
 int smg$delete_virtual_display (unsigned long *id)
 {
 	return (1);

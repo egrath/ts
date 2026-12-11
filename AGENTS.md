@@ -253,6 +253,39 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The prompt-overlay fix (the maintainer's report: the
+  ^O-R prompt line remained on screen after the margin was set - the
+  first edit row showed the prompt instead of the text). THE ROOT
+  CAUSE: on SMG the prompt text was written directly INTO the edit
+  display's row-0 cells, replacing the text in SMG's virtual display
+  - and since the save/command path leaves disp_mode at dnothing,
+  nothing repainted the row (on curses the prompt is a separate
+  window and ts_touch(TS_WIN_EDIT) forces the repaint; on SMG
+  ts_touch is a no-op and there was no text underneath to reveal).
+  THE FIX - SMG's native overlay mechanism: the prompt window has
+  its OWN 1-row virtual display, pasted ON TOP of the edit display
+  only while a prompt session is active; a write to TS_WIN_PROMPT
+  opens the session (paste), a write to ANY OTHER window ends it
+  (unpaste - SMG repaints the revealed edit row natively, because
+  the prompt never touched the edit display's cells). This is the
+  SMG equivalent of the curses backend's ts_touch(TS_WIN_EDIT)
+  dance, and the work order's "SMG already provides virtual display
+  management" principle. THE MECHANICS: the_display() removed
+  (every window owns its display); dsp[TS_WIN_PROMPT] created
+  UNPASTED at init (the_create's new paste flag) and re-created by
+  ts_term_layout; prompt_session(w) maintains the overlay with the
+  tracked state changed only after successful SMG calls (a failing
+  paste retries at the next prompt write, a failing unpaste at the
+  next write to another window); keyboard reads do not touch the
+  session (the prompt stays visible while its line is answered);
+  ts_erase(PROMPT) is now a whole-display erase of the prompt
+  overlay (the leftover prompt tail disappears too); ts_term_done
+  deletes it with the others. UNPASTE side of the session verified
+  by the maintainer's DCL-equivalent flow (the ^O-R artifact
+  reproduction). vmsprobe.c untouched (its display is its own
+  report). The work order's display-architecture fence is satisfied:
+  this IS the directly related correction for the reported artifact.
+
 - 2026-12-11 — The terminal-characteristics layout corrected (the
   maintainer's fourth work order, after the raw-mode keys STILL did
   not work): the VAX/VMS terminal SENSEMODE/SETMODE buffer is THREE

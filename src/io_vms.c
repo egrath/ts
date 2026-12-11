@@ -8,14 +8,20 @@
  *     a virtual keyboard with decoded keypad input. Target: OpenVMS
  *     5.5-2 on VAX, built with DEC C (Compaq C) 6.4.
  * notes:
- *     OBJECTS AND WINDOWS. One SMG virtual display per window: the
- *     status line, the tab ruler and the edit window; the prompt
- *     window shares the edit display's first row (that is the curses
- *     geometry too) and keeps its own tracked cursor; the help slot
- *     stays uncreated (dead code upstream, same as the curses
- *     backend). The pasteboard, a separate virtual KEYBOARD and the
- *     displays are distinct SMG objects with distinct identifiers -
- *     the pasteboard id is never used as a keyboard id. Because a
+ *     OBJECTS AND WINDOWS. Each window has its own SMG virtual
+ *     display: the status line, the tab ruler, the edit window, and
+ *     a 1-row PROMPT display. The prompt display is SMG's native
+ *     overlay: it is pasted ON TOP of the edit display only while a
+ *     prompt session is active (a write to TS_WIN_PROMPT opens the
+ *     session), and any write to another window UNPASTES it - SMG
+ *     then repaints the revealed edit row natively, because the
+ *     prompt never touched the edit display's cells (this is what
+ *     curses' ts_touch dance achieved, and it is why prompt
+ *     artifacts cannot survive a command). The help slot stays
+ *     uncreated (dead code upstream, same as the curses backend).
+ *     The pasteboard, a separate virtual KEYBOARD and the displays
+ *     are distinct SMG objects with distinct identifiers - the
+ *     pasteboard id is never used as a keyboard id. Because a
  *     display has ONE cursor but a ts_win has its own, the backend
  *     tracks row/column and attribute state per window in static
  *     arrays and converts to SMG's 1-based coordinates at the write.
@@ -194,6 +200,7 @@ extern int smg$create_virtual_display (unsigned long *,
 	unsigned long *, unsigned long *);
 extern int smg$paste_virtual_display (unsigned long *,
 	unsigned long *, unsigned long *, unsigned long *);
+extern int smg$unpaste_virtual_display (unsigned long *);
 extern int smg$delete_virtual_display (unsigned long *);
 extern int smg$delete_pasteboard (unsigned long *);
 extern int smg$delete_virtual_keyboard (unsigned long *);
@@ -235,6 +242,7 @@ static unsigned long kbid = 0;	/* the virtual keyboard id	*/
 static int pb_ok = 0;		/* the pasteboard was created	*/
 static int kbd_ok = 0;		/* the keyboard was created	*/
 static int batch_active = 0;	/* an update batch is open	*/
+static int prompt_pasted = 0;	/* the prompt overlay is up	*/
 
 /* The raw-input mode state: the assigned terminal channel, the
  * original characteristics (captured before SMG initialization
@@ -259,7 +267,6 @@ static int pcount = 0;
 int	TS_COLS = 80;			/* The terminal's width  */
 int	TS_LINES = 24;			/*   and height          */
 
-static int the_display (int w);
 static unsigned long the_rend (unsigned attr);
 static void the_fatal (char *what, unsigned long status);
 static unsigned long terminal_save (void);
@@ -271,27 +278,61 @@ static void batch_end (void);
 static void put_text (int w, char *s, int len, unsigned attr);
 static void place_cursor (int w);
 static unsigned long the_create (int w, int rows, int cols,
-	int srow, int scol);
+	int srow, int scol, int paste);
 static int the_key (int k);
+static void prompt_session (int w);
 
 /* #######################################################################
- * static int the_display (int w)
+ * static void prompt_session (int w)
  * purpose:
- *     Map a ts_win onto the SMG virtual display that owns its cells:
- *     the prompt window shares the edit display's first row, every
- *     other window has its own display.
+ *     Maintain the prompt overlay: a write to TS_WIN_PROMPT pastes
+ *     the prompt display on top of the edit display's first row (if
+ *     not already pasted), and a write to ANY OTHER window unpastes
+ *     it - SMG then repaints the revealed edit row natively, because
+ *     prompts never touch the edit display's cells. This is the SMG
+ *     equivalent of the curses backend's ts_touch(TS_WIN_EDIT)
+ *     after every prompt.
  * returns:
- *     The index into the dsp[] array.
+ *     Nothing.
  * parameters:
- *     int w: the ts_win window.
+ *     int w: the ts_win window being written.
+ * notes:
+ *     The tracked state changes only after a successful SMG call: a
+ *     failing paste leaves the overlay down (the next prompt write
+ *     retries), a failing unpaste leaves it up (the next write to
+ *     another window retries). Keyboard reads do not touch the
+ *     session - the prompt stays visible while its line is being
+ *     answered.
  * ####################################################################### */
-static int the_display (int w)
+static void prompt_session (int w)
 {
+	unsigned long	pr;
+	unsigned long	pc;
+	unsigned long	status;
+
 	if (w == TS_WIN_PROMPT)
 	{
-		return (TS_WIN_EDIT);
+		if (have[TS_WIN_PROMPT] && !prompt_pasted)
+		{
+			pr = (unsigned long) (helplines + 3);	/* SMG counts from 1 */
+			pc = 1;
+			status = smg$paste_virtual_display (&dsp[TS_WIN_PROMPT],
+				&pbid, &pr, &pc);
+			if (status & 1)
+			{
+				prompt_pasted = 1;
+			}
+		}
+		return;
 	}
-	return (w);
+	if (prompt_pasted)
+	{
+		status = smg$unpaste_virtual_display (&dsp[TS_WIN_PROMPT]);
+		if (status & 1)
+		{
+			prompt_pasted = 0;
+		}
+	}
 }
 /* #######################################################################
  * static unsigned long the_rend (unsigned attr)
@@ -614,6 +655,7 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	{
 		return;
 	}
+	prompt_session (w);
 	if (wrow[w] < 0)
 	{
 		wrow[w] = 0;
@@ -638,7 +680,7 @@ static void put_text (int w, char *s, int len, unsigned attr)
 	row = (unsigned long) (wrow[w] + 1);	/* SMG counts from 1 */
 	col = (unsigned long) (wcol[w] + 1);
 	rend = the_rend (attr);
-	status = smg$put_chars (&dsp[the_display (w)], &d, &row, &col,
+	status = smg$put_chars (&dsp[w], &d, &row, &col,
 		0, &rend, 0, 0);
 	if (!(status & 1))
 	{
@@ -695,16 +737,17 @@ static void place_cursor (int w)
 	{
 		col = (unsigned long) TS_COLS;
 	}
-	smg$set_cursor_abs (&dsp[TS_WIN_EDIT], &row, &col);
+	smg$set_cursor_abs (&dsp[w], &row, &col);
 }
 /* #######################################################################
  * static unsigned long the_create (int w, int rows, int cols,
- *     int srow, int scol)
+ *     int srow, int scol, int paste)
  * purpose:
- *     Create window w's virtual display (rows x cols), paste it at
- *     the screen position, and reset the window's tracked cursor and
- *     attribute state. A window is marked available only after BOTH
- *     steps succeeded.
+ *     Create window w's virtual display (rows x cols) and, when
+ *     paste is set, paste it at the screen position; reset the
+ *     window's tracked cursor and attribute state. A window is
+ *     marked available after the creation (and the paste, when
+ *     requested) succeeded.
  * returns:
  *     The SMG condition value of the first failing call, SS$_NORMAL
  *     on success.
@@ -713,6 +756,8 @@ static void place_cursor (int w)
  *     int rows, int cols: the display's size.
  *     int srow, int scol: the paste position (0-based screen
  *         coordinates, converted here).
+ *     int paste: 1 = paste now, 0 = create only (the prompt
+ *         display, which is pasted when its session starts).
  * notes:
  *     On a failed paste the successfully created but unpasted
  *     display is deleted again, so no orphan display survives. A
@@ -720,7 +765,7 @@ static void place_cursor (int w)
  *     no-ops until the caller handles the condition.
  * ####################################################################### */
 static unsigned long the_create (int w, int rows, int cols,
-	int srow, int scol)
+	int srow, int scol, int paste)
 {
 	unsigned long	d;
 	unsigned long	r;
@@ -742,11 +787,14 @@ static unsigned long the_create (int w, int rows, int cols,
 	{
 		return (status);
 	}
-	status = smg$paste_virtual_display (&d, &pbid, &pr, &pc);
-	if (!(status & 1))
+	if (paste)
 	{
-		smg$delete_virtual_display (&d);	/* no orphan displays */
-		return (status);
+		status = smg$paste_virtual_display (&d, &pbid, &pr, &pc);
+		if (!(status & 1))
+		{
+			smg$delete_virtual_display (&d);	/* no orphan displays */
+			return (status);
+		}
 	}
 	dsp[w] = d;
 	have[w] = 1;
@@ -832,29 +880,32 @@ void ts_term_init (void)
 	}
 	batch_begin ();
 
-	/* Set up the windows: */
-	status = the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0);
+	/* Set up the windows: the status line, the tab ruler and the
+	 * edit window are pasted immediately; the prompt display is
+	 * created UNPASTED - it is pasted on top of the edit display
+	 * only while a prompt session is active. */
+	status = the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0, 1);
 	if (!(status & 1))
 	{
 		the_fatal ("smg$create_virtual_display (status line)", status);
 	}
-	status = the_create (TS_WIN_RULER, 1, TS_COLS, 1, 0);
+	status = the_create (TS_WIN_RULER, 1, TS_COLS, 1, 0, 1);
 	if (!(status & 1))
 	{
 		the_fatal ("smg$create_virtual_display (tab ruler)", status);
 	}
 	status = the_create (TS_WIN_EDIT, editlines, TS_COLS,
-		helplines + 2, 0);
+		helplines + 2, 0, 1);
 	if (!(status & 1))
 	{
 		the_fatal ("smg$create_virtual_display (edit window)", status);
 	}
-	/* The prompt overlaps the edit window's first row: it shares
-	 * the edit display and keeps only its own cursor state. */
-	have[TS_WIN_PROMPT] = 1;
-	wrow[TS_WIN_PROMPT] = 0;
-	wcol[TS_WIN_PROMPT] = 0;
-	wattr[TS_WIN_PROMPT] = TS_ATTR_NORMAL;
+	status = the_create (TS_WIN_PROMPT, 1, TS_COLS, helplines + 2, 0,
+		0);
+	if (!(status & 1))
+	{
+		the_fatal ("smg$create_virtual_display (prompt line)", status);
+	}
 	/* TS_WIN_HELP stays uncreated - the persistent help window is
 	 * dead code upstream (never assigned in the curses backend). */
 
@@ -884,21 +935,27 @@ void ts_term_layout (void)
 	{
 		return;
 	}
+	if (prompt_pasted)
+	{
+		smg$unpaste_virtual_display (&dsp[TS_WIN_PROMPT]);
+		prompt_pasted = 0;
+	}
 	smg$delete_virtual_display (&dsp[TS_WIN_EDIT]);
 	dsp[TS_WIN_EDIT] = 0;
 	have[TS_WIN_EDIT] = 0;
-	have[TS_WIN_PROMPT] = 0;
 	editlines = TS_LINES - helplines - 2;	/* Status line + ruler on top */
 	status = the_create (TS_WIN_EDIT, editlines, TS_COLS,
-		helplines + 2, 0);
+		helplines + 2, 0, 1);
 	if (!(status & 1))
 	{
 		return;
 	}
-	have[TS_WIN_PROMPT] = 1;
-	wrow[TS_WIN_PROMPT] = 0;
-	wcol[TS_WIN_PROMPT] = 0;
-	wattr[TS_WIN_PROMPT] = TS_ATTR_NORMAL;
+	status = the_create (TS_WIN_PROMPT, 1, TS_COLS, helplines + 2, 0,
+		0);
+	if (!(status & 1))
+	{
+		have[TS_WIN_PROMPT] = 0;
+	}
 }
 /* #######################################################################
  * void ts_term_done (void)
@@ -933,13 +990,14 @@ void ts_term_done (void)
 	batch_end ();
 	for (i = 0; i < TS_WIN_COUNT; i++)
 	{
-		if (have[i] && the_display (i) == i && dsp[i] != 0)
+		if (have[i] && dsp[i] != 0)
 		{
 			smg$delete_virtual_display (&dsp[i]);
 			dsp[i] = 0;
 		}
 		have[i] = 0;
 	}
+	prompt_pasted = 0;
 	if (kbd_ok)
 	{
 		smg$delete_virtual_keyboard (&kbid);
@@ -1133,24 +1191,13 @@ void ts_clrtoeol (int w)
  * parameters:
  *     int w: the ts_win window.
  * notes:
- *     The prompt window is one row of a shared display, so it erases
- *     as blanks instead of a whole-display erase - erasing the
- *     prompt must not erase the edit window's text.
+ *     Each window erases its own display - erasing the prompt clears
+ *     the prompt overlay's row, not the edit window's text.
  * ####################################################################### */
 void ts_erase (int w)
 {
-	int	col;
-
 	if (!have[w])
 	{
-		return;
-	}
-	if (w == TS_WIN_PROMPT)
-	{
-		col = wcol[w];
-		wcol[w] = 0;
-		ts_clrtoeol (w);
-		wcol[w] = col;
 		return;
 	}
 	smg$erase_display (&dsp[w]);
