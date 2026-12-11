@@ -253,6 +253,28 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The batched overlay ladder added to vmsprobe.c (the
+  maintainer's sweep report: the raw mode FULLY verified - all 25
+  Ctrl keys delivered 0001-0019, the characteristics applied and
+  read back at the bit level (LW1's TTSYNC bit 0x20 cleared,
+  LW2's PASTHRU bit set), chk E confirming the settings survive
+  SMG's reads, the restoration MATCH - THE KEYBOARD IS SOLVED). THE
+  REMAINING ISSUE: the prompt overlay invisible in TS - the writes
+  accepted, the hint correctly on the status line (prompt_st's own),
+  the edit display visible ([EOF]) - and the one untested dimension:
+  TS's overlay runs INSIDE the permanent update batch, while the
+  probe's overlay test validated it UNBATCHED. THE BATCHED LADDER:
+  the exact TS sequence - the batch open around every operation, the
+  physical output at each batch_end, a keystroke pause after each
+  flush - the steps: A pastes/paints in-batch, the 1-row prompt
+  overlay pastes over A's row 1 in-batch, the echo write lands
+  in-batch, the overlay is deleted in-batch (the reveal), the second
+  session repeats the cycle. The outcome decides the io_vms.c fix:
+  the batched overlay works but TS fails (the backend's session
+  wiring), the batched overlay fails (the transitions move outside
+  the batch - the ops the probe already validated unbatched), or the
+  row-shadow fallback if SMG's reveal itself is the problem.
+
 - 2026-12-11 — The overlay session end corrected to DELETE-based
   (the maintainer's target results: the F$MESSAGE decode confirmed
   the unpaste's condition is SMG-facility message 2084 with the text

@@ -66,6 +66,8 @@ extern int smg$unpaste_virtual_display ();
 extern int smg$put_chars ();
 extern int smg$set_cursor_abs ();
 extern int smg$read_keystroke ();
+extern int smg$begin_pasteboard_update ();
+extern int smg$end_pasteboard_update ();
 extern int smg$delete_virtual_display ();
 extern int smg$delete_pasteboard ();
 extern int smg$delete_virtual_keyboard ();
@@ -509,6 +511,128 @@ int main (void)
 			printf ("  the reveal after each delete: see the screen\n");
 		}
 	}
+
+	/* The batched overlay ladder: the EXACT TS sequence - the update
+	 * batch open around every operation, the physical output at each
+	 * batch_end, a keystroke pause after each flush so the screen can
+	 * be inspected. The steps: (1) A pastes and paints inside the
+	 * batch, (2) B (the 1-row prompt overlay) pastes over A's row 1
+	 * inside the batch, (3) the echo write lands on B inside the
+	 * batch, (4) B is deleted inside the batch (the reveal), (5) the
+	 * second session re-creates and pastes B, (6) B is deleted again.
+	 * If the batched overlay works here but not in TextStar, the
+	 * difference is in TextStar's flow; if it fails here, 5.5's SMG
+	 * does not apply structural display operations while a batch is
+	 * open and the backend's transitions move outside the batch. */
+	if (s1 & 1)
+	{
+		unsigned long	ov_a;
+		unsigned long	ov_b;
+		unsigned long	ov_rows;
+		unsigned long	one;
+		unsigned long	b1;
+		unsigned long	c1;
+		unsigned long	p1;
+		unsigned long	e1;
+		unsigned long	b2;
+		unsigned long	c2;
+		unsigned long	p2;
+		unsigned long	e2;
+		unsigned long	b3;
+		unsigned long	e3;
+		unsigned long	b4;
+		unsigned long	d1;
+		unsigned long	e4;
+		unsigned long	b5;
+		unsigned long	c3;
+		unsigned long	p3;
+		unsigned long	e5;
+		unsigned long	b6;
+		unsigned long	d2;
+		unsigned long	e6;
+
+		ov_a = 0;
+		ov_b = 0;
+		ov_rows = 8;
+		one = 1;
+		b1 = smg$begin_pasteboard_update (&pb);
+		c1 = smg$create_virtual_display (&ov_rows, &cols, &ov_a);
+		row = 1;
+		col = 1;
+		p1 = smg$paste_virtual_display (&ov_a, &pb, &row, &col);
+		probe_line (&ov_a, 1, 1, "A: THE EDIT TEXT IS HERE");
+		probe_line (&ov_a, 2, 1, "1: A pastes - watch the screen, press a key");
+		probe_line (&ov_a, 3, 1, "2: B (the prompt) pastes over row 1 - key");
+		probe_line (&ov_a, 4, 1, "3: the echo write lands on B - key");
+		probe_line (&ov_a, 5, 1, "4: B is deleted - the reveal - key");
+		probe_line (&ov_a, 6, 1, "5: the second session - key");
+		probe_line (&ov_a, 7, 1, "6: B is deleted again - key");
+		e1 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		b2 = smg$begin_pasteboard_update (&pb);
+		c2 = smg$create_virtual_display (&one, &cols, &ov_b);
+		row = 1;
+		col = 1;
+		p2 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+		probe_line (&ov_b, 1, 1, "B: THE PROMPT OVERLAY");
+		e2 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		b3 = smg$begin_pasteboard_update (&pb);
+		probe_line (&ov_b, 1, 24, "X");
+		e3 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		b4 = smg$begin_pasteboard_update (&pb);
+		d1 = smg$delete_virtual_display (&ov_b);
+		e4 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		b5 = smg$begin_pasteboard_update (&pb);
+		c3 = smg$create_virtual_display (&one, &cols, &ov_b);
+		row = 1;
+		col = 1;
+		p3 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+		probe_line (&ov_b, 1, 1, "B: THE PROMPT OVERLAY (SECOND SESSION)");
+		e5 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		b6 = smg$begin_pasteboard_update (&pb);
+		d2 = smg$delete_virtual_display (&ov_b);
+		e6 = smg$end_pasteboard_update (&pb);
+		term = 0;
+		smg$read_keystroke (&kbd, &term);
+
+		smg$delete_virtual_display (&ov_a);
+		printf ("batched ladder (the batch open around every operation):\n");
+		printf ("  1  begin            = %08X\n", (unsigned int) b1);
+		printf ("  2  create A         = %08X\n", (unsigned int) c1);
+		printf ("  3  paste A          = %08X\n", (unsigned int) p1);
+		printf ("  4  end (the flush)  = %08X\n", (unsigned int) e1);
+		printf ("  5  begin            = %08X\n", (unsigned int) b2);
+		printf ("  6  create B         = %08X\n", (unsigned int) c2);
+		printf ("  7  paste B          = %08X\n", (unsigned int) p2);
+		printf ("  8  end (the flush)  = %08X\n", (unsigned int) e2);
+		printf ("  9  begin (the echo) = %08X\n", (unsigned int) b3);
+		printf (" 10  end (the flush)  = %08X\n", (unsigned int) e3);
+		printf (" 11  begin            = %08X\n", (unsigned int) b4);
+		printf (" 12  delete B         = %08X\n", (unsigned int) d1);
+		printf (" 13  end (the flush)  = %08X\n", (unsigned int) e4);
+		printf (" 14  begin (2nd sess) = %08X\n", (unsigned int) b5);
+		printf (" 15  create B(2)      = %08X\n", (unsigned int) c3);
+		printf (" 16  paste B(2)       = %08X\n", (unsigned int) p3);
+		printf (" 17  end (the flush)  = %08X\n", (unsigned int) e5);
+		printf (" 18  begin            = %08X\n", (unsigned int) b6);
+		printf (" 19  delete B(2)      = %08X\n", (unsigned int) d2);
+		printf (" 20  end (the flush)  = %08X\n", (unsigned int) e6);
+	}
+
 
 	/* Steps 6-9: sense the CURRENT (post-SMG) characteristics, modify
 	 * them (TTSYNC off, PASTHRU on), apply, and read back for
