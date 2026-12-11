@@ -127,6 +127,15 @@
  *       and the disabled CLI Ctrl+T/Ctrl+Y must stay effective
  *       through SMG's reads. Observation: tests/vmsprobe.c's
  *       control-key sweep after the full SMG ladder.
+ *     - the overlay session end: SMG$UNPASTE_VIRTUAL_DISPLAY fails
+ *       on this target (SMG-F condition 00128244, message text not
+ *       installed, batched and unbatched alike) - the session end
+ *       DELETES the overlay instead, and the next session re-creates
+ *       it. Observation: the ^O-R prompt clears when editing resumes
+ *       and the reveal shows the edit row.
+ *     - the delete's reveal: SMG's removal of the pasted overlay must
+ *       repaint the revealed row from the edit display underneath.
+ *       Observation: no garbage or blank row after the prompt clears.
  *     - the LIB$DISABLE_CTRL mask convention (implemented: the mask
  *       by value, the previous mask returned by reference) and the
  *       restore semantics (implemented: LIB$ENABLE_CTRL with the
@@ -200,7 +209,6 @@ extern int smg$create_virtual_display (unsigned long *,
 	unsigned long *, unsigned long *);
 extern int smg$paste_virtual_display (unsigned long *,
 	unsigned long *, unsigned long *, unsigned long *);
-extern int smg$unpaste_virtual_display (unsigned long *);
 extern int smg$delete_virtual_display (unsigned long *);
 extern int smg$delete_pasteboard (unsigned long *);
 extern int smg$delete_virtual_keyboard (unsigned long *);
@@ -297,19 +305,18 @@ static void prompt_session (int w);
  * parameters:
  *     int w: the ts_win window being written.
  * notes:
- *     The tracked state changes only after a successful SMG call: a
- *     failing paste leaves the overlay down (the next prompt write
- *     retries), a failing unpaste leaves it up (the next write to
- *     another window retries). Keyboard reads do not touch the
- *     session - the prompt stays visible while its line is being
- *     answered.
+ *     The session end DELETES the overlay instead of unpasting it:
+ *     SMG$UNPASTE_VIRTUAL_DISPLAY fails on this target (an SMG-F
+ *     condition, batched and unbatched alike - the message text is
+ *     not installed), while the DELETE of a pasted display succeeded
+ *     in every probe run. The next prompt session re-creates the
+ *     display. The tracked state changes only after successful SMG
+ *     calls.
  *
- *     THE PASTE AND THE UNPASTE RUN OUTSIDE THE UPDATE BATCH
- *     (batch_end first, batch_begin after): they are STRUCTURAL
- *     pasteboard changes, and OpenVMS 5.5's SMG must see them
- *     unbatched - the first overlay attempt performed them inside
- *     the permanent rendering batch and the overlay never came down
- *     (the typed text stayed hidden behind it). batch_end before a
+ *     The structural operations run OUTSIDE the update batch
+ *     (batch_end first, batch_begin after): the first overlay
+ *     attempt performed them inside the permanent rendering batch
+ *     and the overlay never came down. batch_end before a
  *     transition outputs the pending cell diffs; batch_begin after
  *     re-defers the rendering.
  * ####################################################################### */
@@ -321,7 +328,15 @@ static void prompt_session (int w)
 
 	if (w == TS_WIN_PROMPT)
 	{
-		if (have[TS_WIN_PROMPT] && !prompt_pasted)
+		if (!have[TS_WIN_PROMPT])
+		{
+			if (!(the_create (TS_WIN_PROMPT, 1, TS_COLS,
+				helplines + 2, 0, 0) & 1))
+			{
+				return;			/* the prompt stays unavailable */
+			}
+		}
+		if (!prompt_pasted)
 		{
 			pr = (unsigned long) (helplines + 3);	/* SMG counts from 1 */
 			pc = 1;
@@ -339,11 +354,10 @@ static void prompt_session (int w)
 	if (prompt_pasted)
 	{
 		batch_end ();
-		status = smg$unpaste_virtual_display (&dsp[TS_WIN_PROMPT]);
-		if (status & 1)
-		{
-			prompt_pasted = 0;
-		}
+		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
+		dsp[TS_WIN_PROMPT] = 0;
+		have[TS_WIN_PROMPT] = 0;
+		prompt_pasted = 0;
 		batch_begin ();
 	}
 }
@@ -950,7 +964,9 @@ void ts_term_layout (void)
 	}
 	if (prompt_pasted)
 	{
-		smg$unpaste_virtual_display (&dsp[TS_WIN_PROMPT]);
+		smg$delete_virtual_display (&dsp[TS_WIN_PROMPT]);
+		dsp[TS_WIN_PROMPT] = 0;
+		have[TS_WIN_PROMPT] = 0;
 		prompt_pasted = 0;
 	}
 	smg$delete_virtual_display (&dsp[TS_WIN_EDIT]);

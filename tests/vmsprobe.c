@@ -66,8 +66,6 @@ extern int smg$unpaste_virtual_display ();
 extern int smg$put_chars ();
 extern int smg$set_cursor_abs ();
 extern int smg$read_keystroke ();
-extern int smg$begin_pasteboard_update ();
-extern int smg$end_pasteboard_update ();
 extern int smg$delete_virtual_display ();
 extern int smg$delete_pasteboard ();
 extern int smg$delete_virtual_keyboard ();
@@ -253,14 +251,6 @@ int main (void)
 	unsigned long	ov_rows;
 	unsigned long	one;
 	unsigned long	ov_c1;
-	unsigned long	ov_b1;
-	unsigned long	ov_p1;
-	unsigned long	ov_e1;
-	unsigned long	ov_b2;
-	unsigned long	ov_u1;
-	unsigned long	ov_e2;
-	unsigned long	ov_p2;
-	unsigned long	ov_u2;
 	unsigned short	tt_chan;
 	unsigned short	term;
 	char		devnam[64];
@@ -303,8 +293,6 @@ int main (void)
 	ov_a = 0;
 	ov_b = 0;
 	ov_c1 = 0;
-	ov_b1 = ov_p1 = ov_e1 = 0;
-	ov_b2 = ov_u1 = ov_e2 = ov_p2 = ov_u2 = 0;
 	t1 = t2 = t3 = t4 = t5 = t5iosb = t6 = t7 = t8 = t9 = t10 = 0;
 	for (i = 0; i < 6; i++)
 	{
@@ -472,39 +460,41 @@ int main (void)
 			{
 				probe_line (&ov_a, 1, 1, "A: the edit-text stand-in");
 				probe_line (&ov_a, 2, 1, "B (1 row) covers this row through the steps");
-				probe_line (&ov_a, 3, 1, "1: B pastes INSIDE a batch - watch row 1, key");
-				probe_line (&ov_a, 4, 1, "2: the batch ends - watch row 1, key");
-				probe_line (&ov_a, 5, 1, "3: B unpastes INSIDE a batch - watch row 1, key");
-				probe_line (&ov_a, 6, 1, "4: the batch ends - watch row 1, key");
-				probe_line (&ov_a, 7, 1, "5: B pastes UNBATCHED - watch row 1, key");
-				probe_line (&ov_a, 8, 1, "6: B unpastes UNBATCHED - watch row 1, key");
-				ov_b1 = smg$begin_pasteboard_update (&pb);
+				probe_line (&ov_a, 3, 1, "1: B pastes - watch row 1, press a key");
+				probe_line (&ov_a, 4, 1, "2: B is DELETED (the reveal) - watch row 1, key");
+				probe_line (&ov_a, 5, 1, "3: B is re-created and pasted - watch row 1, key");
+				probe_line (&ov_a, 6, 1, "4: B is DELETED again - watch row 1, key");
 				one = 1;
 				ov_c1 = smg$create_virtual_display (&one, &cols, &ov_b);
 				row = 1;
 				col = 1;
 				if (ov_c1 & 1)
 				{
-					ov_p1 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+					smg$paste_virtual_display (&ov_b, &pb, &row, &col);
 				}
 				term = 0;
 				smg$read_keystroke (&kbd, &term);
-				ov_e1 = smg$end_pasteboard_update (&pb);
+				if (ov_b != 0)
+				{
+					smg$delete_virtual_display (&ov_b);
+					ov_b = 0;
+				}
 				term = 0;
 				smg$read_keystroke (&kbd, &term);
-				ov_b2 = smg$begin_pasteboard_update (&pb);
-				ov_u1 = smg$unpaste_virtual_display (&ov_b);
-				term = 0;
-				smg$read_keystroke (&kbd, &term);
-				ov_e2 = smg$end_pasteboard_update (&pb);
-				term = 0;
-				smg$read_keystroke (&kbd, &term);
+				ov_c1 = smg$create_virtual_display (&one, &cols, &ov_b);
 				row = 1;
 				col = 1;
-				ov_p2 = smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+				if (ov_c1 & 1)
+				{
+					smg$paste_virtual_display (&ov_b, &pb, &row, &col);
+				}
 				term = 0;
 				smg$read_keystroke (&kbd, &term);
-				ov_u2 = smg$unpaste_virtual_display (&ov_b);
+				if (ov_b != 0)
+				{
+					smg$delete_virtual_display (&ov_b);
+					ov_b = 0;
+				}
 				term = 0;
 				smg$read_keystroke (&kbd, &term);
 			}
@@ -515,16 +505,8 @@ int main (void)
 			}
 			smg$delete_virtual_display (&ov_a);
 			ov_a = 0;
-			printf ("overlay test (B pasted/unpasted over A):\n");
-			printf ("  1 create B           = %08X\n", (unsigned int) ov_c1);
-			printf ("  2 begin batch        = %08X\n", (unsigned int) ov_b1);
-			printf ("  3 paste B in-batch   = %08X\n", (unsigned int) ov_p1);
-			printf ("  4 end batch          = %08X\n", (unsigned int) ov_e1);
-			printf ("  5 begin batch        = %08X\n", (unsigned int) ov_b2);
-			printf ("  6 unpaste B in-batch = %08X\n", (unsigned int) ov_u1);
-			printf ("  7 end batch          = %08X\n", (unsigned int) ov_e2);
-			printf ("  8 paste B unbatched  = %08X\n", (unsigned int) ov_p2);
-			printf ("  9 unpaste B          = %08X\n", (unsigned int) ov_u2);
+			printf ("overlay test (B pasted/deleted over A):\n");
+			printf ("  the reveal after each delete: see the screen\n");
 		}
 	}
 

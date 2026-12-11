@@ -253,6 +253,32 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — The overlay session end corrected to DELETE-based
+  (the maintainer's target results: the F$MESSAGE decode confirmed
+  the unpaste's condition is SMG-facility message 2084 with the text
+  NOT INSTALLED - an opaque SMG-F failure; both the in-batch and the
+  unbatched unpastes failed identically, so the batching was never
+  the issue - the unpaste call itself fails on 5.5; and the TS
+  symptoms confirmed the mechanism end-to-end: the prompt overlay
+  stays pasted covering the edit display's first row, typing on that
+  row is hidden, RETURN to the second row shows typing because that
+  row is not covered, and the flicker is the failed-unpaste retry
+  firing batch_end/begin pairs per cell write). THE FIX: the session
+  end DELETES the overlay display (smg$delete_virtual_display - the
+  delete of a pasted display succeeded in every probe run) and
+  clears dsp/have/prompt_pasted; the next prompt session re-creates
+  it. The unpaste prototype, the probe's unpaste extern and the
+  stub body are removed. The probe's overlay test is now the
+  DELETE-based sequence (B pastes / B is DELETED - the reveal / B is
+  re-created and pasted / B is DELETED again), each step pausing for
+  a keystroke so the reveal can be watched. The remaining
+  uncertainties: whether the delete of a pasted overlay repaints the
+  revealed row (the probe and the TS run verify), and the flicker's
+  full cause (the failed-unpaste retries are gone with this fix; if
+  flicker remains, the report narrows it). The
+  VMS_SMG_USE_LIBCLIDEF / VMS_SMG_USE_DEC_HEADERS switches and the
+  raw-mode configuration are untouched.
+
 - 2026-12-11 — The overlay diagnosis round: TS's stuck prompt is the
   overlay never coming down (the typed text hides behind it - the
   edit-row repaint writes into the edit display, covered by the
