@@ -42,6 +42,29 @@
  *     checklist below) - VMS_SMG_NO_TIMED_PEEK reverts ts_peek_key
  *     to the pushback stack only.
  *
+ *     RAW INPUT MODE. The default VMS terminal driver intercepts
+ *     several control characters before any program sees them
+ *     (verified on the target): Ctrl+C interrupts, Ctrl+O toggles
+ *     output suppression, Ctrl+Q/Ctrl+S are the XON/XOFF flow
+ *     control, Ctrl+T prints process statistics, Ctrl+Y interrupts
+ *     to DCL, and the driver's input filter mangled Ctrl+X (0x15
+ *     instead of 0x18). TextStar's WordStar interface needs those
+ *     keys, so initialization sets TT2$M_PASTHRU (the driver passes
+ *     the control characters through), clears TT$M_TTSYNC (the
+ *     driver's XON/XOFF flow control) and disables the CLI
+ *     Ctrl+T/Ctrl+Y interceptors (LIB$DISABLE_CTRL) - the
+ *     programmatic equivalent of SET TERMINAL/PASTHRU/NOTTSYNC and
+ *     SET NOCONTROL=(T,Y), verified on the target. Consequences,
+ *     both intentional: the terminal-side XON/XOFF output flow
+ *     control is gone while TextStar runs (Ctrl+S and Ctrl+Q are
+ *     editor commands), and Ctrl+Y no longer interrupts to DCL
+ *     (there is no VMS signal handler behind it - the crash-save
+ *     follow-up in the checklist matters more on this platform).
+ *     The original characteristics and CLI mask are captured before
+ *     SMG initialization touches the terminal and restored after
+ *     SMG's teardown, so neither SMG's own changes nor its cleanup
+ *     can lose them.
+ *
  *     BUILD (DEC C 6.4, OpenVMS 5.5-2 - the maintainer builds
  *     manually): $ CC IO_VMS and the core sources, then
  *         $ LINK TS,IO_VMS,BLOCKS,EDIT,MACRO,COMMAND,FILES,SEARCH,-
@@ -61,8 +84,11 @@
  *     REFERENCES. The signatures and semantics follow the OpenVMS
  *     Screen Management documentation (the maintainer's extracts
  *     from the OpenVMS 5.5 manual, in particular SMG$CREATE_
- *     PASTEBOARD with its output-device second argument) and the
- *     target's smgdef.h; io_curses.c is the behavioral reference.
+ *     PASTEBOARD with its output-device second argument), the
+ *     OpenVMS I/O User's Reference Manual (the terminal
+ *     IO$_SENSEMODE/IO$_SETMODE characteristics buffer), the LIB$
+ *     manual (LIB$DISABLE_CTRL/LIB$ENABLE_CTRL), the target's
+ *     smgdef.h; io_curses.c is the behavioral reference.
  *
  *     HARDWARE-VERIFY CHECKLIST (what cannot be established off the
  *     VAX; each item names the observation that resolves it):
@@ -91,9 +117,24 @@
  *       Observation: the cursor sits in the text after every flush.
  *     - a lone ESC's delivery timing through SMG's decoder.
  *       Observation: ESC opens the ESC- menu without delay.
- *     - Ctrl-C/Ctrl-Y alert behavior (no SIGINT semantics; a
- *       SYS$DCLEXH exit handler for the crash-save is the noted
- *       follow-up).
+ *     - the raw-input configuration's persistence: PASTHRU/NOTTSYNC
+ *       and the disabled CLI Ctrl+T/Ctrl+Y must stay effective
+ *       through SMG's reads. Observation: tests/vmsprobe.c's
+ *       control-key sweep after the full SMG ladder.
+ *     - the LIB$DISABLE_CTRL mask convention (implemented: the mask
+ *       by value, the previous mask returned by reference) and the
+ *       restore semantics (implemented: LIB$ENABLE_CTRL with the
+ *       saved mask). Observation: Ctrl+T must not print process
+ *       statistics while TextStar runs, and must again afterwards.
+ *     - the terminal characteristics buffer layout: five longwords,
+ *       of which only the first two (the basic and extended
+ *       characteristic masks) are interpreted; the rest passes
+ *       through untouched. Observation: SHOW TERMINAL reports the
+ *       same width, page length and speeds after exit.
+ *     - Ctrl+X delivery: the driver's input filter returned 0x15
+ *       instead of 0x18 in the first hardware test; PASTHRU is
+ *       expected to clear it. Observation: the probe's key sweep
+ *       prints 0018 for Ctrl+X.
  * ####################################################################### */
 
 #include "ts.h"
@@ -101,10 +142,17 @@
 /* smgdef.h carries the video rendition flags AND the SMG$K_TRM_*
  * terminator codes on the target (DEC C 6.4, OpenVMS 5.5-2): there
  * is no smgtrm.h on that install (hardware-verified). ssdef.h
- * supplies SS$_NORMAL and SS$_BADPARAM. */
+ * supplies SS$_NORMAL and SS$_BADPARAM. The raw-input mode adds the
+ * terminal driver function codes and characteristics (iodef.h,
+ * ttdef.h, tt2def.h) and the CLI control-character mask bits
+ * (libdef.h). */
 #include <descrip.h>
 #include <smgdef.h>
 #include <ssdef.h>
+#include <iodef.h>
+#include <ttdef.h>
+#include <tt2def.h>
+#include <libdef.h>
 
 /* This file ships its own prototypes for the SMG routines: accurate
  * local declarations with the documented argument lists - trailing
@@ -141,6 +189,22 @@ extern int smg$read_keystroke (unsigned long *, unsigned short *,
 extern int smg$ring_bell (unsigned long *);
 #endif
 
+/* The raw-input mode's system services and LIB$ routines: local
+ * declarations, the same pattern as the SMG block (the constants
+ * come from the official headers above). LIB$DISABLE_CTRL is
+ * implemented with the mask passed by value and the previous mask
+ * returned by reference, and the restore uses LIB$ENABLE_CTRL with
+ * the saved mask - both semantics are hardware-verify items (the
+ * file header's checklist). */
+extern int sys$assign (struct dsc$descriptor_s *, unsigned short *,
+	unsigned long, unsigned long *);
+extern int sys$qiow (unsigned long, unsigned short, unsigned long,
+	unsigned short *, void *, void *, void *, unsigned long,
+	void *, void *, void *, void *);
+extern int sys$dassgn (unsigned short);
+extern int lib$disable_ctrl (unsigned long, unsigned long *);
+extern int lib$enable_ctrl (unsigned long);
+
 static unsigned long dsp[TS_WIN_COUNT];	/* virtual display ids	*/
 static int have[TS_WIN_COUNT];	/* the window is writable	*/
 static int wrow[TS_WIN_COUNT];	/* tracked cursor, 0-based	*/
@@ -152,6 +216,19 @@ static unsigned long kbid = 0;	/* the virtual keyboard id	*/
 static int pb_ok = 0;		/* the pasteboard was created	*/
 static int kbd_ok = 0;		/* the keyboard was created	*/
 static int batch_active = 0;	/* an update batch is open	*/
+
+/* The raw-input mode state: the assigned terminal channel, the
+ * original characteristics (captured before SMG initialization
+ * touches the terminal), and the original CLI control mask - each
+ * with its own ownership flag. */
+static unsigned short tt_chan = 0;	/* the terminal I/O channel	*/
+static int chan_ok = 0;		/* the channel was assigned	*/
+static unsigned long tt_saved[5];	/* the original characteristics	*/
+static int tt_saved_ok = 0;	/* they were retrieved		*/
+static int tt_modified = 0;	/* they were changed for TextStar */
+static unsigned long ctrl_saved = 0;	/* the original CLI ctrl mask	*/
+static int ctrl_saved_ok = 0;	/* the mask was retrieved	*/
+static int ctrl_disabled = 0;	/* the CLI handling was changed	*/
 
 /* The pushback stack served by ts_read_key/ts_peek_key (the ULTRIX
  * ungetch shim's pattern, at the io layer). ts_peek_key CONSUMES -
@@ -166,6 +243,10 @@ int	TS_LINES = 24;			/*   and height          */
 static int the_display (int w);
 static unsigned long the_rend (unsigned attr);
 static void the_fatal (char *what, unsigned long status);
+static unsigned long terminal_save (void);
+static unsigned long terminal_raw (void);
+static void terminal_restore (void);
+static void terminal_release (void);
 static void batch_begin (void);
 static void batch_end (void);
 static void put_text (int w, char *s, int len, unsigned attr);
@@ -308,6 +389,150 @@ static void batch_end (void)
 		return;
 	}
 	batch_active = 0;
+}
+/* #######################################################################
+ * static unsigned long terminal_save (void)
+ * purpose:
+ *     Assign an I/O channel to the interactive terminal and retrieve
+ *     its current characteristics: the pristine driver state,
+ *     captured BEFORE SMG initialization modifies anything.
+ * returns:
+ *     SS$_NORMAL on success, the failing condition value otherwise
+ *     (the immediate system-service status, or the IOSB completion
+ *     status for the synchronous QIO).
+ * parameters:
+ *     None.
+ * notes:
+ *     The channel goes to SYS$COMMAND:, the interactive terminal -
+ *     the same device the SMG pasteboard and keyboard default to -
+ *     rather than a possibly-redirected SYS$INPUT or SYS$OUTPUT.
+ *     The characteristics buffer is the documented terminal
+ *     sense-mode layout; only the first two longwords (the basic and
+ *     extended characteristic masks) are ever interpreted, the rest
+ *     is preserved untouched for the restore.
+ * ####################################################################### */
+static unsigned long terminal_save (void)
+{
+	$DESCRIPTOR (ttdev, "SYS$COMMAND:");
+	unsigned short	iosb[4];
+	unsigned long	status;
+
+	status = sys$assign (&ttdev, &tt_chan, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	chan_ok = 1;
+	status = sys$qiow (0, tt_chan, IO$_SENSEMODE, iosb, 0, 0,
+		tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	tt_saved_ok = 1;
+	return (SS$_NORMAL);
+}
+/* #######################################################################
+ * static unsigned long terminal_raw (void)
+ * purpose:
+ *     Apply the raw-input characteristics to the terminal: set
+ *     TT2$M_PASTHRU (the driver passes the control characters
+ *     through instead of acting on them) and clear TT$M_TTSYNC (the
+ *     driver's XON/XOFF flow control, which consumes Ctrl+Q and
+ *     Ctrl+S). Everything else is preserved from the saved state.
+ * returns:
+ *     SS$_NORMAL on success, the failing condition value otherwise.
+ * parameters:
+ *     None.
+ * notes:
+ *     Called AFTER SMG initialization: SMG$CREATE_PASTEBOARD
+ *     modifies the terminal characteristics itself (echo handling),
+ *     so the raw settings must be applied after SMG's own changes.
+ *     Must be called after terminal_save(). Disabling TTSYNC removes
+ *     the terminal-side XON/XOFF output flow control while TextStar
+ *     runs - intentional: Ctrl+S and Ctrl+Q are editor commands.
+ * ####################################################################### */
+static unsigned long terminal_raw (void)
+{
+	unsigned long	newmode[5];
+	unsigned short	iosb[4];
+	unsigned long	status;
+	int		i;
+
+	if (!tt_saved_ok || !chan_ok)
+	{
+		return (SS$_BADPARAM);
+	}
+	for (i = 0; i < 5; i++)
+	{
+		newmode[i] = tt_saved[i];
+	}
+	newmode[0] &= ~TT$M_TTSYNC;
+	newmode[1] |= TT2$M_PASTHRU;
+	status = sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
+		newmode, sizeof (newmode), 0, 0, 0, 0);
+	if (!(status & 1))
+	{
+		return (status);
+	}
+	if (!(iosb[0] & 1))
+	{
+		return ((unsigned long) iosb[0]);
+	}
+	tt_modified = 1;
+	return (SS$_NORMAL);
+}
+/* #######################################################################
+ * static void terminal_restore (void)
+ * purpose:
+ *     Restore the original terminal characteristics saved by
+ *     terminal_save().
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Called after SMG's teardown, so SMG's own cleanup cannot
+ *     overwrite the restored configuration. Best effort: a failing
+ *     restore does not preempt the remaining cleanup.
+ * ####################################################################### */
+static void terminal_restore (void)
+{
+	unsigned short	iosb[4];
+
+	if (!tt_modified || !chan_ok)
+	{
+		return;
+	}
+	sys$qiow (0, tt_chan, IO$_SETMODE, iosb, 0, 0,
+		tt_saved, sizeof (tt_saved), 0, 0, 0, 0);
+	tt_modified = 0;
+}
+/* #######################################################################
+ * static void terminal_release (void)
+ * purpose:
+ *     Deassign the terminal I/O channel.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The last step of the teardown, after the characteristics are
+ *     restored. Best effort.
+ * ####################################################################### */
+static void terminal_release (void)
+{
+	if (!chan_ok)
+	{
+		return;
+	}
+	sys$dassgn (tt_chan);
+	chan_ok = 0;
+	tt_chan = 0;
 }
 /* #######################################################################
  * static void put_text (int w, char *s, int len, unsigned attr)
@@ -498,13 +723,21 @@ static unsigned long the_create (int w, int rows, int cols,
  * parameters:
  *     None.
  * notes:
- *     Reads helplines (the help overlay's height) and writes
- *     editlines and TS_COLS/TS_LINES. main() performs the
- *     80-column check after this returns; this function validates
- *     that the remaining edit geometry is usable. Every failure
- *     releases what was created (ts_term_done is idempotent),
- *     reports the routine and condition value on the restored
- *     terminal, and exits with the condition value itself.
+ *     The initialization sequence follows the raw-input work order:
+ *     the terminal channel is assigned and the pristine
+ *     characteristics are saved before SMG initialization touches
+ *     the terminal, the CLI Ctrl+T/Ctrl+Y interceptors are disabled,
+ *     the SMG pasteboard and virtual keyboard are created, the
+ *     raw-input characteristics are applied (after SMG's own
+ *     characteristic changes), the update batch is opened, and the
+ *     displays complete the setup. Reads helplines (the help
+ *     overlay's height) and writes editlines and TS_COLS/TS_LINES.
+ *     main() performs the 80-column check after this returns; this
+ *     function validates that the remaining edit geometry is usable.
+ *     Every failure releases what was created (ts_term_done is
+ *     idempotent and restores the terminal), reports the routine and
+ *     condition value on the restored terminal, and exits with the
+ *     condition value itself.
  * ####################################################################### */
 void ts_term_init (void)
 {
@@ -514,6 +747,19 @@ void ts_term_init (void)
 
 	rows = 0;
 	cols = 0;
+	status = terminal_save ();
+	if (!(status & 1))
+	{
+		the_fatal ("terminal save (SYS$ASSIGN/IO$_SENSEMODE)", status);
+	}
+	status = lib$disable_ctrl (LIB$M_CLI_CTRLT | LIB$M_CLI_CTRLY,
+		&ctrl_saved);
+	if (!(status & 1))
+	{
+		the_fatal ("lib$disable_ctrl", status);
+	}
+	ctrl_saved_ok = 1;
+	ctrl_disabled = 1;
 	status = smg$create_pasteboard (&pbid, 0, &rows, &cols);
 	if (!(status & 1))
 	{
@@ -527,13 +773,18 @@ void ts_term_init (void)
 	{
 		the_fatal ("terminal geometry (edit window)", SS$_BADPARAM);
 	}
-	batch_begin ();
 	status = smg$create_virtual_keyboard (&kbid);
 	if (!(status & 1))
 	{
 		the_fatal ("smg$create_virtual_keyboard", status);
 	}
 	kbd_ok = 1;
+	status = terminal_raw ();
+	if (!(status & 1))
+	{
+		the_fatal ("terminal raw (IO$_SETMODE)", status);
+	}
+	batch_begin ();
 
 	/* Set up the windows: */
 	status = the_create (TS_WIN_STATUS, 1, TS_COLS, 0, 0);
@@ -615,12 +866,19 @@ void ts_term_layout (void)
  * parameters:
  *     None.
  * notes:
- *     Safe to call after successful, partially successful and failed
- *     initialization, and more than once: ownership is tracked
- *     explicitly and every identifier is cleared after its delete.
- *     Individual SMG failures during teardown are ignored (best
- *     effort) - a failing cleanup must not recurse or preempt the
- *     remaining releases.
+ *     The termination sequence mirrors the initialization in
+ *     reverse, with SMG's teardown first: the update batch is
+ *     closed, each owned virtual display is deleted exactly once,
+ *     the virtual keyboard and the pasteboard are released, and only
+ *     then are the original terminal characteristics restored, the
+ *     CLI control-character mask re-enabled, and the terminal
+ *     channel deassigned - so SMG's own cleanup cannot overwrite the
+ *     restored configuration. Safe to call after successful,
+ *     partially successful and failed initialization, and more than
+ *     once: ownership is tracked explicitly and every identifier is
+ *     cleared after its delete. Individual SMG and driver failures
+ *     during teardown are ignored (best effort) - a failing cleanup
+ *     must not recurse or preempt the remaining releases.
  * ####################################################################### */
 void ts_term_done (void)
 {
@@ -648,6 +906,14 @@ void ts_term_done (void)
 		pb_ok = 0;
 		pbid = 0;
 	}
+	terminal_restore ();
+	if (ctrl_disabled)
+	{
+		lib$enable_ctrl (ctrl_saved);
+		ctrl_disabled = 0;
+		ctrl_saved_ok = 0;
+	}
+	terminal_release ();
 	pcount = 0;				/* the pushback dies too */
 }
 /* #######################################################################

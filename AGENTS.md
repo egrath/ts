@@ -253,6 +253,48 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-11 — Raw input mode (the maintainer's second work order,
+  after TS.EXE ran but the driver ate the WordStar keys: ^Q/^S flow
+  control, ^O output suppression, ^C interrupt, ^T process stats,
+  ^Y DCL interrupt, and Ctrl+X mangled to 0x15 - all verified on the
+  target with vmsprobe). THE FIX, programmatic: the backend now
+  configures the terminal itself - SYS$ASSIGN on SYS$COMMAND (the
+  interactive terminal, not a possibly-redirected stdin/stdout),
+  IO$_SENSEMODE captures the pristine characteristics BEFORE SMG
+  initialization, LIB$DISABLE_CTRL disables the CLI Ctrl+T/Ctrl+Y
+  interceptors, and AFTER SMG's pasteboard/keyboard init (SMG
+  modifies characteristics itself) IO$_SETMODE applies
+  TT2$M_PASTHRU + clears TT$M_TTSYNC - the programmatic equivalent
+  of SET TERMINAL/PASTHRU/NOTTSYNC + SET NOCONTROL=(T,Y), which the
+  maintainer verified fixes every key on the target. Teardown
+  reverses after SMG's own cleanup (SMG's restore cannot clobber
+  the restored config): characteristics, CLI mask, deassign - each
+  with an ownership flag, best effort, idempotent, partial-init
+  safe. The characteristics buffer is the 5-longword terminal
+  sense-mode layout; ONLY the first two longwords are interpreted
+  (basic mask: TTSYNC cleared; extended mask: PASTHRU set) - width,
+  page length, speeds, parity pass through untouched. THE
+  CONSEQUENCES, documented in the header: no terminal-side XON/XOFF
+  flow control while TextStar runs (Ctrl+S/Ctrl+Q are editor
+  commands), and no Ctrl+Y-to-DCL interruption (no VMS signal
+  handler behind it - the SYS$DCLEXH crash-save follow-up gained
+  priority). vmsprobe.c applies the same configuration
+  automatically (deliberately duplicated - the probe does not link
+  TextStar's objects) and gained the CONTROL-KEY SWEEP: after the
+  SMG ladder it reads up to 32 keys printing each code, ESC
+  ending - the maintainer's expected table (Ctrl+A..Ctrl+Z =
+  0001..001A) is checkable in one RUN. THE UNCERTAINTIES (flagged
+  in the checklist): LIB$DISABLE_CTRL implemented with the mask by
+  value + the previous mask by reference, restore via
+  LIB$ENABLE_CTRL(saved mask) - the behavioral test decides;
+  the 5-longword buffer layout (only longwords 1-2 interpreted,
+  the rest preserved structurally); the new stub headers
+  (iodef/ttdef/tt2def/libdef) carry placeholder constants - the
+  target's real headers supply the true values. NOT
+  runtime-verified on 5.5 yet. The link gate earned its keep the
+  same round: the first vmscheck run caught the missing
+  sys$/lib$ stub bodies at link time.
+
 - 2026-12-11 — The work-order rework of io_vms.c (the maintainer's
   audit, after the ladder probe validated half the surface). THE
   ROOT CAUSE CHAIN, now closed: SMG$CREATE_PASTEBOARD's second

@@ -91,3 +91,33 @@ int smg$ring_bell (unsigned long *id)
 {
 	return (1);
 }
+
+int sys$assign (struct dsc$descriptor_s *dev, unsigned short *chan,
+	unsigned long acmode, unsigned long *mbxnam)
+{
+	*chan = 1;
+	return (1);
+}
+
+int sys$qiow (unsigned long efn, unsigned short chan, unsigned long func,
+	unsigned short *iosb, void *astadr, void *astprm, void *p1,
+	unsigned long p2, void *p3, void *p4, void *p5, void *p6)
+{
+	*iosb = 1;
+	return (1);
+}
+
+int sys$dassgn (unsigned short chan)
+{
+	return (1);
+}
+
+int lib$disable_ctrl (unsigned long mask, unsigned long *oldmask)
+{
+	return (1);
+}
+
+int lib$enable_ctrl (unsigned long mask)
+{
+	return (1);
+}
