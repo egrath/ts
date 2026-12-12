@@ -40,12 +40,14 @@ compilation units (see the source map below).
 | `src/version.h` | Version string |
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
+| `DESCRIP.MMS` | The OpenVMS build (MMS): plain `$ MMS` builds `build_vms/ts.exe` from `src/` — the save-set distribution's entry point. `CC/OPTIMIZE` (target-verified), the link via `ts.opt`, every object depending on `ts.h`. Also builds the probe on demand and provides `CLEAN` |
 | `docs/reference.txt` | User-facing command reference (all keys and menus). **Keep this current**: every new or changed command goes in here |
 | `docs/help/` | The help-screen sources (`main/q/k/o.txt`, 12 rows, hand-aligned for 80 columns, backquote = bold) + `regen.sh`, which regenerates display.c's marked table block — edit the `.txt`, run the script, build. **Alignment rule: the renderer consumes each backquote pair (2 columns), so every bold span before a token shifts that token's rendered column LEFT by 2 — the file's spaces must compensate per row** |
 | `_original/sue07i.tgz` | Pristine 0.7i sources, reference only |
 
-Object files and the executable are built into `build/` (UNIX) and
-`build.dos/` (DOS).
+Object files and the executable are built into `build/` (UNIX),
+`build.dos/` (DOS) and `build_vms/` (VMS - ODS2 allows no dot in
+directory names).
 
 ### Core data structure: gap buffer
 
@@ -78,9 +80,17 @@ cursor clamps at the marker start and nothing can be written behind it.
   `build.mingw/ts.exe`. Built after every source change, like the
   other gates. `-DDOS` selects the Windows-correct DOS-guarded code
   paths (COMSPEC, TEMP, MSDOS file mode, backslash handling).
-- **VMS** (OpenVMS 5.5, DEC C / Compaq C 6.4 - built MANUALLY on
-  the VAX, no Makefile): `src/io_vms.c` is the backend; its header
-  comment has the build commands and the hardware-pass checklist.
+- **VMS** (OpenVMS 5.5, DEC C / Compaq C 6.4 on the VAX): `src/io_vms.c`
+  is the backend. **Build: `DESCRIP.MMS` at the tree root - plain `$ MMS`
+  builds `build_vms/ts.exe`** (`CC/OPTIMIZE`, the target-verified
+  qualifier set; the link via `ts.opt`; every object depends on `ts.h`,
+  so header-touching rounds rebuild correctly - the manual recipe's
+  chimera blind spot cannot happen through MMS). `$ MMS
+  [.BUILD_VMS]VMSPROBE.EXE` builds the probe; `$ MMS CLEAN` removes the
+  objects and executables, keeping `build_vms/`. The save-set
+  distribution (the full tree) is the layout the file assumes. The
+  manual recipe (no MMS) and the hardware-pass checklist live in
+  io_vms.c's header comment.
   Off-hardware gate: `make vmscheck` compiles the backend warning-
   free on this machine against the DEC-shaped stub headers in
   `tests/vms-stubs/` (placeholder values, gate-only) AND the core
@@ -263,6 +273,43 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-12 — THE MMS BUILD (the maintainer's request after the
+  port verified complete: "Its perfect"). DESCRIP.MMS at the tree
+  root - the OpenVMS build via MMS, the save-set distribution's
+  entry point: unpack the mirrored tree, plain "$ MMS", get
+  build_vms/ts.exe (ODS2 allows no dot in directory names - hence
+  build_vms). THE DESIGN: CC/OPTIMIZE (the maintainer-verified
+  qualifier set - tried after the plan discussion, works smooth,
+  better performance); the link with the proven object order via
+  ts.opt/OPTIONS (the shareable image cannot sit in LINK's input
+  list); explicit per-object rules, no suffix magic (the house
+  Makefile style); every object depends on ts.h, help also on
+  version.h - THE POINT OF THE WHOLE FILE: the manual recipe's
+  blind spot (stale objects linking as a "working chimera", the
+  debugging cost of 2026-12-11) is structurally impossible through
+  MMS; the guarded idempotent CREATE/DIRECTORY for [.build_vms]
+  (the UNIX Makefile's lazy-mkdir pattern); the probe builds on
+  demand ($ MMS [.BUILD_VMS]VMSPROBE.EXE - the instrument no longer
+  needs the manual CC/LINK pair); CLEAN deletes objects and
+  executables, keeping the directory (the house clean convention).
+  THE SYNTAX DISCIPLINE (off-hardware, MMS being VMS-only): only
+  the documented-safe core - macros with hyphen continuations,
+  comma-separated dependencies, one-space actions, hyphen-continued
+  LINK actions (a single-line link exceeds DCL's command length;
+  the object list appears twice BY DESIGN - the dependency macro
+  cannot be trusted to preserve DCL continuations through its
+  expansion), F$SEARCH guards around every conditional delete, and
+  MMS$TARGET/MMS$SOURCE per rule. THE LAYOUT DECISION (the
+  maintainer's correction of the plan's assumption): the VAX-side
+  sources were a flat pile during development, but the
+  DISTRIBUTION save set carries the full tree - the file assumes
+  the mirrored layout ([.src], [.tests], ts.opt at the root).
+  THE MANUAL RECIPE stays in io_vms.c's header as the no-MMS
+  fallback. VERIFICATION: MMS syntax cannot run off-hardware - the
+  local gates no-op (a data file), the maintainer's "$ MMS" run is
+  the gate (expected: eleven optimized compiles, the link,
+  build_vms/ts.exe, then the probe and CLEAN).
 
 - 2026-12-11 — THE CHAINED-MESSAGE FIX (the maintainer's report
   after the FULL rebuild: ^K! now repaints clean, but the Y/N
