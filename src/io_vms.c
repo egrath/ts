@@ -9,16 +9,26 @@
  *     5.5-2 on VAX, built with DEC C (Compaq C) 6.4.
  * notes:
  *     OBJECTS AND WINDOWS. Each window has its own SMG virtual
- *     display: the status line, the tab ruler, the edit window, and
- *     a 1-row PROMPT display. The prompt display is SMG's native
- *     overlay: it is pasted ON TOP of the edit display only while a
- *     prompt session is active (a write to TS_WIN_PROMPT opens the
- *     session), and any write to another window UNPASTES it - SMG
- *     then repaints the revealed edit row natively, because the
- *     prompt never touched the edit display's cells (this is what
- *     curses' ts_touch dance achieved, and it is why prompt
- *     artifacts cannot survive a command). The help slot stays
- *     uncreated (dead code upstream, same as the curses backend).
+ *     display: the status line, the tab ruler, the edit window -
+ *     and a 1-row PROMPT overlay, SMG's native equivalent of the
+ *     curses prompt window. The prompt display is PER-SESSION: it
+ *     is created at the prompt's own column (the width running to
+ *     the right edge, so the edit row's text shows around the
+ *     message natively, with its own attributes) and pasted on top
+ *     of the edit display's first row at the session open; the
+ *     session ends at the first write to another window OR at the
+ *     execution of the pending mark - prompt() leaves
+ *     ts_touch(TS_WIN_EDIT) as the dismissal mark, and the next
+ *     refresh/update of any non-prompt window tears the overlay
+ *     down (the curses "the edit repaints over the prompt at the
+ *     next flush" timing, mirrored). The end DELETES the display:
+ *     SMG repaints the revealed span from the edit display's
+ *     cells, which the prompt never touched, so prompt artifacts
+ *     cannot survive a command. A chained message outside the
+ *     overlay's span re-creates it at the new column (the ^K-
+ *     hint's session survives the menu key's read; the abandon
+ *     prompt lands left of it). The help slot stays uncreated
+ *     (dead code upstream, same as the curses backend).
  *     The pasteboard, a separate virtual KEYBOARD and the displays
  *     are distinct SMG objects with distinct identifiers - the
  *     pasteboard id is never used as a keyboard id. Because a
@@ -41,7 +51,15 @@
  *     for ordinary and control characters). The DEL key needs no
  *     escape-sequence peeking: SMG decodes the terminal. A lone ESC
  *     arrives as the literal 0x1B and opens the ^K-substitute menu
- *     exactly as on the other platforms. ts_peek_key attempts a
+ *     exactly as on the other platforms. Ctrl+Z is SMG's EOF
+ *     convention: the read returns SMG_EOF_COND (0x00128402,
+ *     measured on the target - the message text is not installed
+ *     on 5.5) and LATCHES the keyboard in the EOF state, so every
+ *     later read fails too; kbd_eof recognizes the condition,
+ *     deletes and re-creates the virtual keyboard (the recovery),
+ *     and the read paths deliver the literal Ctrl+Z byte - the
+ *     WordStar scroll command, with input intact after it. Any
+ *     other failed read stays -1. ts_peek_key attempts a
  *     timed read with a zero-second timeout for the macro replay's
  *     type-ahead suppression; whether a zero timeout means "return
  *     immediately" on OpenVMS 5.5 is a hardware-verify item (the
@@ -71,8 +89,10 @@
  *     SMG's teardown, so neither SMG's own changes nor its cleanup
  *     can lose them.
  *
- *     BUILD (DEC C 6.4, OpenVMS 5.5-2 - the maintainer builds
- *     manually): $ CC IO_VMS and the core sources, then
+ *     BUILD (DEC C 6.4, OpenVMS 5.5-2): $ MMS - DESCRIP.MMS at
+ *     the tree root builds build_vms/ts.exe with CC/OPTIMIZE, and
+ *     the probe on demand (see that file). The manual fallback (no
+ *     MMS installed): $ CC IO_VMS and the core sources, then
  *         $ LINK TS,IO_VMS,BLOCKS,EDIT,MACRO,COMMAND,FILES,SEARCH,-
  *             DATA,HELP,DISPLAY,TS.OPT/OPTIONS
  *     with ts.opt (tree root, travels with the sources) containing
@@ -96,66 +116,52 @@
  *     manual (LIB$DISABLE_CTRL/LIB$ENABLE_CTRL), the target's
  *     smgdef.h; io_curses.c is the behavioral reference.
  *
- *     HARDWARE-VERIFY CHECKLIST (what cannot be established off the
- *     VAX; each item names the observation that resolves it):
- *     - the terminator-code range: the_key() maps known SMG$K_TRM_*
- *       codes and passes everything else through; terminator codes
- *       must never overlap 0x00-0xFF or they would masquerade as
- *       characters (a collision would shadow the WordStar control
- *       keys). Observation: a full keypad/PF-key press sweep.
- *     - SMG$K_TRM_DELETE's meaning: mapped to TS_KEY_BACKSPACE (the
- *       VT Delete key is a backward delete in TextStar's terms).
- *       Observation: which key delivers it and what the editor does.
- *     - rendition exactness: put_chars writes with rendition-set
- *       only (complement absent); if written cells preserve stale
- *       attributes instead of taking exactly the requested
- *       rendition, the complement argument is the fix.
- *       Observation: bold [EOF], reverse ruler, block highlight.
+ *     HARDWARE-VERIFY CHECKLIST. RESOLVED on hardware (the passes
+ *     of 2026-12-11/12; each item's observation was made):
+ *     - the terminator-code range: no SMG$K_TRM_ constant overlaps
+ *       0x00-0xFF except SMG$K_TRM_DELETE (0x7F, deliberately the
+ *       backward delete) - vmsprobe's trm_report printed the
+ *       target's real table; the WordStar control keys can never
+ *       be shadowed.
+ *     - the raw-input configuration and its persistence through
+ *       SMG's reads: PASTHRU/NOTTSYNC verified at the bit level,
+ *       chk E, the full Ctrl sweep (0001-0019, Ctrl+X = 0018), the
+ *       restoration MATCH.
+ *     - the terminal characteristics buffer layout: three
+ *       longwords, only 1 and 2 modified (the first raw-mode
+ *       attempt modified longwords 0 and 1 - that is why the keys
+ *       stayed eaten; the probe's read-back re-verifies it).
+ *     - the overlay session end: SMG$UNPASTE_VIRTUAL_DISPLAY fails
+ *       on this target (SMG-F condition 00128244, message text not
+ *       installed, batched and unbatched alike) - the DELETE-based
+ *       end is verified instead, the reveal included.
+ *     - the Ctrl+Z EOF convention: SMG_EOF_COND (00128402)
+ *       measured, the keyboard latching confirmed, the
+ *       delete-and-recreate recovery verified.
+ *     - LIB$DISABLE_CTRL/LIB$ENABLE_CTRL (mask by reference): the
+ *       CLI Ctrl+T/Ctrl+Y interceptors stay off while TextStar
+ *       runs and return afterwards.
+ *     - physical cursor placement: the cursor sits in the text after
+ *       every flush (implicit by use throughout the passes).
+ *     STILL OPEN (the natural next hardware pass):
  *     - the peek's zero-second timeout: must return immediately
  *       with no key queued; if it blocks instead, compile with
  *       VMS_SMG_NO_TIMED_PEEK (ts_peek_key then reports only the
  *       pushback stack, and macro type-ahead suppression degrades
  *       to pass-boundary aborts - the documented upstream
  *       limitation). Observation: a macro replay with keys typed
- *       mid-replay.
- *     - physical cursor placement: SMG$SET_CURSOR_ABS must position
- *       the terminal cursor of the pasted display at update time.
- *       Observation: the cursor sits in the text after every flush.
+ *       mid-replay - MACROS HAVE NOT BEEN EXERCISED ON VMS YET.
  *     - a lone ESC's delivery timing through SMG's decoder.
  *       Observation: ESC opens the ESC- menu without delay.
- *     - the raw-input configuration's persistence: PASTHRU/NOTTSYNC
- *       and the disabled CLI Ctrl+T/Ctrl+Y must stay effective
- *       through SMG's reads. Observation: tests/vmsprobe.c's
- *       control-key sweep after the full SMG ladder.
- *     - the overlay session end: SMG$UNPASTE_VIRTUAL_DISPLAY fails
- *       on this target (SMG-F condition 00128244, message text not
- *       installed, batched and unbatched alike) - the session end
- *       DELETES the overlay instead, and the next session re-creates
- *       it. Observation: the ^O-R prompt clears when editing resumes
- *       and the reveal shows the edit row.
- *     - the delete's reveal: SMG's removal of the pasted overlay must
- *       repaint the revealed row from the edit display underneath.
- *       Observation: no garbage or blank row after the prompt clears.
- *     - the LIB$DISABLE_CTRL mask convention (implemented: the mask
- *       by value, the previous mask returned by reference) and the
- *       restore semantics (implemented: LIB$ENABLE_CTRL with the
- *       saved mask). Observation: Ctrl+T must not print process
- *       statistics while TextStar runs, and must again afterwards.
- *     - the terminal characteristics buffer layout: three longwords
- *       (device class/type/width, basic characteristics, extended
- *       characteristics) per the maintainer's work order and the
- *       VAX/VMS I/O documentation - the first raw-mode attempt
- *       modified longwords 0 and 1 (the class/type longword and the
- *       basic mask) instead of 1 and 2, which is why the keys stayed
- *       eaten. vmsprobe's read-back (original/requested/actual)
- *       re-verifies the layout at runtime. Observation: the probe's
- *       report shows PASTHRU=ON/TTSYNC=OFF after the raw setmode,
- *       and SHOW TERMINAL is unchanged after exit.
- *     - Ctrl+X delivery: the driver's input filter returned 0x15
- *       instead of 0x18 in the first hardware test; PASTHRU is
- *       expected to clear it. Observation: the probe's key sweep
- *       prints 0018 for Ctrl+X.
- * ####################################################################### */
+ *     - rendition exactness: put_chars writes with rendition-set
+ *       only (complement absent); if written cells preserve stale
+ *       attributes instead of taking exactly the requested
+ *       rendition, the complement argument is the fix. Implicitly
+ *       fine by use (bold [EOF], reverse ruler); not explicitly
+ *       checked cell by cell.
+ *     - SMG$K_TRM_DELETE's key identity: which physical key
+ *       delivers 0x7F on this console. Implicitly fine by use.
+ *     ####################################################################### */
 
 #include "ts.h"
 

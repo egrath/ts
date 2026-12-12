@@ -1,8 +1,9 @@
 # tests/
 
 - `smoke.sh` — the pty-driven smoke tests (`sh tests/smoke.sh`, expect +
-  xxd): seven round-trip tests against `build/ts`, run after every
-  change.
+  xxd + python3): eight round-trip tests against `build/ts`, run after
+  every change. Test 8 checks the SCREEN (the vt.py replay below),
+  not just the saved files.
 
 ## Display-verification tooling
 
@@ -26,3 +27,28 @@ desyncs. Two tools reproduce and inspect the real screen state:
 Typical workflow: capture the session with `expect` under
 `TERM=vt100n`, replay with `vt.py`, and compare against the saved
 file's bytes.
+
+## The OpenVMS test suite
+
+The VMS backend (`src/io_vms.c`) cannot run on the development
+machine, so its verification is split in three:
+
+- `vms-stubs/` — DEC-shaped stub headers that let the backend
+  compile off-hardware. `smgdef.h`'s `SMG$K_TRM_*` values are the
+  ones MEASURED on the target by the probe's `trm_report`
+  (2026-12-12), so the local gate checks the key translation's
+  real semantics; the unmeasured names stay as marked placeholders.
+
+- `vmsprobe.c` — the on-target instrument: the terminal raw-mode
+  configuration with read-back verification, the SMG ladder, the
+  overlay tests, the raw-byte ladder, the control-key sweep with
+  the failed-read recovery test — every condition value reported
+  as it happens. Build with `$ MMS [.BUILD_VMS]VMSPROBE.EXE` (see
+  `DESCRIP.MMS`); the file's header comment is the runbook.
+
+- `vms-flow.c` — the backend's session state-machine test, built
+  and RUN by `make vmscheck` against the stubs: it `#include`s the
+  backend to reach its statics and pins the prompt overlay's
+  open/teardown/re-create lifecycle, the chained-message rule and
+  the newline semantics (20 checks). A link-only gate cannot see
+  dead control flow — this test can.
