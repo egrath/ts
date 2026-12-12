@@ -1,26 +1,168 @@
-# TextStar text editor
-## Overview
+# TextStar
 
-TextStar is a small text editor featuring keybindings very similar to the ones used by WordStar.
+A WordStar-style text editor for the terminal.
 
-Written in ANSI-C (C89) with curses as the only dependency — behind a
-terminal abstraction layer (`src/ts.h` + `src/io_curses.c`), so curses is
-one swappable backend rather than a hard dependency. Features include
-WordStar-style block operations, search and replace with repeat, word
-wrap and reformatting, auto-indent, and keystroke macros (`^Q M` record,
-`^V` replay once, `^Q E` replay N times or until end-of-text/error).
+TextStar was born as **SUE** ("Simple Unix Editor"), written 1992–1995
+by Point to Point Communications for the Unix systems of that era
+(ULTRIX, AIX, SVR3/4). This fork modernizes the code — strict C89,
+maintained warning-free — and carries it to six platforms, from a real
+DOS 386 to a real VAX. Added along the way: the tab ruler with margin
+marks, HOME/END keys, auto-indent, keystroke macros, and a
+terminal-independent I/O layer that makes the display backend a
+swappable part. The current version is 0.9.
 
-## Building
-### macOS / Linux / ULTRIX (curses/ncurses)
+## Features
+
+- **WordStar keybindings**: the `^E ^X ^S ^D` cursor diamond and the
+  `^Q` (quick), `^K` (block/file) and `^O` (onscreen) menus. ESC
+  replaces `^K`; the arrow, page and insert keys work wherever their
+  control equivalent is listed.
+- **Block operations**: mark, move, copy, delete, write to a file,
+  read a file in — the block is highlighted while marked.
+- **Find and replace** (`^Q F` / `^Q A`) with case-independent search
+  and repeat (`^L`).
+- **Keystroke macros**: `^Q M` records, `^V` replays once, `^Q E`
+  replays N times or with `*` until the end of the text or the first
+  error. A replay answers its own prompts; keys typed during a replay
+  are discarded, ESC or `^U` stop it.
+- **The WordStar 4 tab ruler** under the status line, drawn in
+  reverse video: tab stops, `L`/`R` margin marks and a `V` at the
+  cursor's column. The status line shows the file name, the L/C
+  position, INDENT/PASTE, INS/OVR, MR and REC/PLY.
+- **Auto-indent** on RETURN and `^N` — the leading whitespace is
+  carried over byte-exact. Paste mode (`^Q P`) turns it off for
+  preformatted text.
+- **Word wrap** when a right margin is set (`^O R`; none by default,
+  right for source code) and paragraph reformatting with `^B`.
+- **Undo** of the last deletions (`^U`, repeatable).
+- Literal control codes (`^P`), case invert (`^^`), tabs that never
+  land past the right margin.
+- **Line-ending fidelity**: LF/CRLF/CR is detected on load and
+  preserved on save; new files get the platform's ending; `-d/-m/-u`
+  and `^K F` override. Saves are atomic on UNIX — the text goes to a
+  temporary file first and replaces the original only after a clean
+  write, keeping the destination's file mode.
+- **Crash-save**: on a fatal signal the buffer is dumped to
+  `TSsaved.<pid>` before the editor dies.
+- The **[EOF] end-of-text marker** — drawn bold, never deletable, so
+  the buffer's edge is always visible and safe.
+- Monochrome by design (attributes only, no color modes). Text is
+  7-bit.
+
+## Keyboard shortcuts
+
+Notation: `^K S` means Ctrl-K, then S — inside a menu the case does
+not matter. The complete reference, with verified examples, is in
+[docs/reference.txt](docs/reference.txt); `^J` shows the help screens
+inside the editor.
+
+| Keys | Action |
+| --- | --- |
+| `^E ^X ^S ^D` or arrows | cursor up / down / left / right |
+| `^A` / `^F` | word left / word right |
+| `^W` / `^Z` | scroll down / up one line |
+| `^R` / `^C` or PgUp / PgDn | page back / forward |
+| RETURN | newline (auto-indent) |
+| `^N` | line break at the cursor |
+| Backspace / Del | delete left |
+| `^G` | delete under the cursor |
+| `^T` | delete the word to the right (and its trailing spaces) |
+| `^Y` | delete the line |
+| `^U` | undo the last deletion |
+| `^P` | enter the next key as a literal control code |
+| `^^` | invert the case of the character under the cursor |
+| `^Q S` / `^Q D` or Home / End | start / end of the line |
+| `^Q R` / `^Q C` | start / end of the file |
+| `^Q I` | go to a line number |
+| `^Q Y` | delete to the end of the line |
+| `^Q F` / `^Q A` / `^L` | find / change / repeat |
+| `^Q V` / `^Q P` | insert mode / paste mode |
+| `^Q M` / `^V` / `^Q E` | macro record / replay once / replay N or `*` |
+| `^K B` `^K K` `^K H` | mark block begin / end, clear the markers |
+| `^K V` `^K C` `^K Y` | move / copy / delete the block |
+| `^K W` `^K R` | write the block to a file / read a file in |
+| `^K S` / `^K D` / `^K L` | save / save + load / load |
+| `^K N` / `^K X` / `^K Q` | set the file name / save + exit / quit |
+| `^K F` | file mode: Unix (LF), MSDOS (CRLF), Macintosh (CR) |
+| `^K I` / `^K !` | info screen / shell escape |
+| `^O D` / `^O X` | control-character display / margin release |
+| `^O R` / `^O T` / `^O L` | right margin / tab width / repaint |
+| `^J` | help |
+
+Command line: `ts [-dmstu] [-s<n>] [-t<n>] [file]` — `-d/-m/-u` force
+CRLF/CR/LF line endings, `-s<n>` sets the right margin, `-t<n>` the
+tab width (2..32).
+
+## Language and architecture
+
+C — strict C89, maintained warning-free under
+`-std=c89 -Wpedantic -Wall -Werror` on two compilers. Ten thematic
+modules around a gap-buffer core: the text lives in one allocation
+with the cursor sitting in a moving gap. Terminal I/O goes through a
+small terminal-independent surface (the `ts_` functions in
+`src/ts.h`): `src/io_curses.c` implements it on ncurses/PDCurses and
+is the only file that touches curses; `src/io_vms.c` implements it
+natively on DEC's Screen Management facility — no curses on VMS.
+
+## Platforms and builds
+
+| Platform | Display backend | Status |
+| --- | --- | --- |
+| macOS | ncurses | runtime-verified |
+| Linux | ncurses | build-verified |
+| Windows | PDCurses (wincon) | runtime-verified |
+| MS-DOS | PDCurses (DOS/4GW) | runtime-verified on real DOS |
+| ULTRIX | DEC's extended cursesX | runtime-verified on real hardware |
+| OpenVMS (VAX) | DEC SMG — no curses | runtime-verified on real hardware |
+
+### macOS / Linux (ncurses)
 
     make
 
-produces `build/ts`.
+builds `build/ts`. On macOS the editor is smoke-tested; on Linux it
+compiles clean but has not been runtime-tested.
 
-### DOS (OpenWatcom, DOS/4GW 32-bit, PDCurses)
+### Windows (mingw-w64 cross-build, PDCurses wincon)
 
-    source ~/opt/openwatcom/env.txt
+    make -f Makefile.mingw
+
+builds `build.mingw/ts.exe`. PDCurses' wincon driver is expected in
+`~/opt/pdcurses.mingw` — adjust the paths in the Makefile for your
+setup. `-DDOS` is deliberate: on Windows the DOS-guarded code paths
+are the correct ones.
+
+### MS-DOS (OpenWatcom, DOS/4GW 32-bit, PDCurses)
+
     wmake -f Makefile.wcc
 
-produces `build.dos/ts.exe`. Requires PDCurses built for DOS/4GW in
-`~/opt/pdcurses` (library `dos/pdcurses.lib`).
+builds `build.dos/ts.exe` with OpenWatcom C386 and links PDCurses
+for DOS/4GW (expected in `~/opt/pdcurses` — adjust the paths in the
+Makefile). Verified on real DOS, on a 386 and in DOSBox.
+
+### ULTRIX (DEC's extended curses)
+
+    make
+
+The Makefile detects ULTRIX via `uname -s`, switches to DEC's
+`cursesX` library and to gcc. Needs GNU make on ULTRIX. Verified on
+real ULTRIX hardware.
+
+### OpenVMS (VAX — DEC's Screen Management, no curses)
+
+    $ MMS
+
+`DESCRIP.MMS` at the tree root builds `build_vms/ts.exe` with
+`CC/OPTIMIZE` (DEC C / Compaq C 6.4, OpenVMS 5.5-2). `$ MMS
+[.BUILD_VMS]VMSPROBE.EXE` builds the diagnostic probe; `$ MMS CLEAN`
+removes the objects and executables. The whole port is self-contained
+— unpack the tree, run MMS: the raw keyboard mode (PASTHRU, no TTSYNC,
+Ctrl+T/Y interceptors off) is set up and restored by the program
+itself.
+
+## Documentation
+
+- [docs/reference.txt](docs/reference.txt) — every command, with
+  verified examples.
+- `^J` inside the editor — the help screens.
+- [AGENTS.md](AGENTS.md) — the project's conventions and its complete
+  decisions log, for contributors (humans and agents alike).

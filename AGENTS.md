@@ -279,6 +279,27 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-12 — THE README REWRITE (the maintainer's request: the
+  GitHub landing page, covering what TextStar is, the features, the
+  keyboard shortcuts, the language, the six platforms and their
+  builds). THE CONTENT, all sourced from reference.txt and the
+  decisions log - nothing invented: the SUE heritage (Point to Point
+  Communications, 1992-95, ULTRIX/AIX/SVR3/4) and the fork's
+  additions; the feature list (the diamond and menus, blocks,
+  find/replace, the macros, the ruler and status line, auto-indent +
+  paste mode, wrap/reformat, undo, literal codes, line-ending
+  fidelity with atomic saves, crash-save, the [EOF] marker,
+  monochrome, 7-bit); a curated shortcut TABLE with the notation
+  note and the pointer to docs/reference.txt for the full set; the
+  language/architecture paragraph (strict C89, the gap buffer, the
+  ts_ surface with curses as ONE swappable backend and SMG as the
+  native sibling); the six-platform STATUS TABLE (honest: Linux
+  build-verified only) and the build commands per platform, the
+  PDCurses paths stated as-is with the adjust-the-Makefile note; the
+  documentation pointers (reference.txt, ^J, AGENTS.md). "MACINTOSH =
+  macOS" per the maintainer's confirmation - classic Mac OS is NOT
+  claimed. No LICENSE file exists, so none is claimed either.
+
 - 2026-12-12 — THE MMS BUILD (the maintainer's request after the
   port verified complete: "Its perfect"). DESCRIP.MMS at the tree
   root - the OpenVMS build via MMS, the save-set distribution's
