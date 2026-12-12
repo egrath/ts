@@ -170,6 +170,11 @@ cursor clamps at the marker start and nothing can be written behind it.
 - **Always push after committing.** Every `git commit` is immediately
   followed by `git push` to the upstream remote — a commit left unpushed
   is considered unfinished work.
+- **End every round on master.** When a fix or feature is committed and
+  pushed, the working branch is merged into master, master is pushed,
+  and master is left as the checked-out branch — the maintainer reads
+  the checkout as the work-is-done signal. Cosmetic by request, but a
+  convention.
 - **Two-compiler gate**: every change is verified with BOTH `make`
   (cc/clang) and `make gcccheck` (Homebrew gcc-16, more pedantic than
   clang — catches format-sizing and allocation issues clang misses) —
