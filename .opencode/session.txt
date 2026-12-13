@@ -2611,3 +2611,39 @@ a false positive (same-corruption class as the unset-$TS spawn) -
 the hardened harness now asserts two distinct binaries ran; (3) diff
 a conversion against the actual pre-conversion binary, never against
 a hypothesis about it (the stale-reference lesson, round two).
+
+== 2026-12-13 - VMS RMS text-file compatibility (master) ==
+
+The maintainer's work order: variable-length RMS text files loaded
+as ONE LINE on VMS (Stream_LF displayed fine; both file types carry
+carriage-return carriage control). ROOT (Compaq C 6.4 RTL ref):
+"b means binary access mode. In this case, no conversion of
+carriage-control information is attempted" - load()'s "rb" handed
+over raw record data with no boundaries; variable+implied-CC files
+have NO terminator bytes in the stream (RMS length prefixes, the
+CR/LF synthesized by the reader). FIX: (1) load()'s VMS branch
+opens "r" - the DEC C RTL text mode translates variable/VFC record
+boundaries and the stream formats' carriage control into \n bytes;
+the existing translate/detect loop normalizes to LF, untouched.
+(2) edit_init's VMS branch sizes do_alloc from text_file_len()
+(files.c, exported; unconditional portable C - on POSIX "r" IS
+"rb") counting the text-mode stream until EOF; the raw count bounds
+what load() stores (translation only shrinks), so the gap check
+stays the clean backstop. The planned staging buffer collapsed into
+the pre-count - simpler, same guarantees. (3) save()'s VMS branch
+(writeblk funnels through it) creates via open() + "rfm=stmlf",
+"rat=cr" + fdopen(): pinning is MANDATORY because a new version of
+an existing file INHERITS record format/carriage control otherwise
+(the RTL rule); open()+fdopen() because the extended fopen does not
+compile against the host 2-arg stdio.h the vmscheck gate uses.
+Decisions: pin saves (1), double-read (2), label stays "UNIX" (3,
+reversed by the maintainer). The documented conversion: a non-
+Stream_LF file is converted on save (reference.txt "VMS files"
+section; README's VMS paragraph). VERIFIED: four gates + smoke 8/8
++ vmscheck + the load-heavy byte-diff vs the pre-change binary =
+BYTE-IDENTICAL (fresh input files per run! the reference's SAVE is
+the next run's input otherwise - the harness bug of this round).
+Hardware checklist: the format matrix (variable/Stream_CR/Stream/
+VFC/Stream_LF), the save-over-variable pinning test via DIR/FULL,
+^K-R each format, the many-short-lines sizing stress, the trailing
+\n nuance.

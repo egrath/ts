@@ -370,6 +370,8 @@ extern void quit_func (void), save_func (void), exit_func (void);
 extern void new_file (void);
 extern int save (char *s_name, char *s_type);
 extern int load (char *l_name);
+extern long text_file_len (char *l_name);	/* VMS: the text-mode
+						 * stream length */
 extern void set_file_mode (void);
 extern void do_shell (void);
 

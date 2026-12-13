@@ -227,6 +227,9 @@ void edit_init (char *v_name)
 	struct stat filestat;
 	int loaded = 0;			/* The file was opened and read */
 	int j;				/* load()'s return */
+#ifdef VMS
+	long allocsize;			/* The counted text-mode stream */
+#endif
 
 	mod = FALSE;
 	name_typed = FALSE;		/* A load (or no file) establishes the name */
@@ -258,8 +261,23 @@ void edit_init (char *v_name)
 			/* File present? */
 			if (stat (txtname, &filestat) != -1)
 			{
-				/* Yes. Have enough memory for file? */
+				/* Yes. Have enough memory for file? On VMS
+				 * the physical size says nothing about the
+				 * text-mode stream (the RMS record formats
+				 * translate), so the stream is counted
+				 * first - its raw length bounds what
+				 * load() stores (the translation only
+				 * shrinks). */
+#ifdef VMS
+				allocsize = text_file_len (txtname);
+				if (allocsize < 0)
+				{
+					allocsize = 0;	/* Vanished: load as new */
+				}
+				if (do_alloc (allocsize))
+#else
 				if (do_alloc (filestat.st_size))
+#endif
 				{
 					/* Yes, attempt load */
 					j = load (txtname);

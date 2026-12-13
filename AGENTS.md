@@ -280,6 +280,74 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-13 — VMS RMS text-file compatibility (the maintainer's
+  work order: variable-length RMS text files loaded as ONE LINE -
+  Stream_LF files displayed fine, both file types carry
+  carriage-return carriage control). THE ROOT, from the Compaq C
+  6.4 RTL reference itself: "b means binary access mode. In this
+  case, no conversion of carriage-control information is
+  attempted" - load()'s "rb" (the all-binary-I/O decision of
+  2026-11-20, right for DOS) handed over raw record data with NO
+  boundaries; a variable+implied-CC file HAS no terminator bytes
+  in its stream (RMS stores a 2-byte length prefix per record and
+  the CR/LF is synthesized by the reader). Stream_LF worked
+  because its LF bytes are physically present; Stream_CR and
+  Stream (CRLF) worked through load()'s lone-CR/CRLF detection.
+  THE FIX (the DEC C RTL's text mode IS the translator the work
+  order asked for - standard C, no RMS calls): (1) load()'s VMS
+  branch opens "r" (no "b"); the DEC C RTL converts variable/VFC
+  record boundaries and the stream formats' carriage control into
+  \n-terminated bytes, which the UNCHARED translate/detect loop
+  then normalizes to LF. (2) THE BUFFER SIZING - the work order's
+  "do not assume that physical file size corresponds to the
+  logical text stream size": edit_init's VMS branch sizes
+  do_alloc from a new text_file_len() (files.c, exported via
+  ts.h, unconditional portable C - on POSIX "r" IS "rb") that
+  opens text mode and counts the stream until EOF; the raw count
+  is an UPPER BOUND for what load() stores (the translation only
+  shrinks: \r\n -> \n, NULs dropped), so the gap check stays the
+  clean backstop ("error: file too big", nothing kept - e.g. a
+  file that changes between the count and the load). The planned
+  stage_text/realloc-doubling staging buffer COLLAPSED into the
+  pre-count: with the length known, load()'s existing 2K fread
+  loop inserts directly - simpler, same guarantees. (3) SAVES PIN
+  THE FORMAT: save()'s VMS branch (writeblk's ^K-W funnels
+  through it) creates via open() + "rfm=stmlf", "rat=cr" +
+  fdopen() - the DEC C RTL's documented trailing-attribute
+  extension; PINNING IS MANDATORY, not cosmetic, because a new
+  version of an existing file INHERITS record format and carriage
+  control otherwise (the RTL's documented rule) - saving over an
+  old variable-format name would stay variable. open()+fdopen()
+  instead of the extended fopen because the extension does not
+  compile against the HOST's 2-argument stdio.h that the
+  vmscheck gate uses (open() is variadic on both platforms;
+  the same manual lists open among the attribute-taking
+  functions). THE DOCUMENTED CONVERSION (work order item 12): a
+  file loaded in a non-Stream_LF record format is converted on
+  save - reference.txt gained a "VMS files" section, README's VMS
+  paragraph states it. The mode label stays "UNIX" (the
+  maintainer's reversal of the cosmetic relabel: the LF mode's
+  name is its internal semantics). VERIFIED: the four gates +
+  smoke 8/8 + vmscheck (the -DVMS core with the new code compiles,
+  links, the flow test passes) + the load-heavy byte-diff vs the
+  pre-change binary (CRLF file, ^K-R insert, save, quit) =
+  BYTE-IDENTICAL pty logs and saved file - the UNIX/DOS/Windows
+  behavior is untouched (the #else paths are line-for-line the
+  old code). HARDWARE-PASS CHECKLIST (the format matrix): load
+  each of an EDT/DCL-created variable+implied file (the reported
+  case), Stream_CR, Stream (CRLF), a VFC (a .LIS), a TextStar
+  Stream_LF file - line breaks present, ^K I shows the mode,
+  save back and DIR/FULL must report "Record format: Stream_LF /
+  Record attributes: Carriage return carriage control" EVEN WHEN
+  SAVING OVER the old variable-format name (the pinning test);
+  ^K-R each format into a document; the sizing-stress case (many
+  short lines - the pre-count's reason); the trailing-record
+  nuance (the RTL appends \n after the last record - harmless,
+  observed). LESSON: the shared-data-file harness bug (both
+  byte-diff runs must get FRESH input files - the reference's
+  SAVE is the new run's input otherwise; the stray-files lesson's
+  sibling).
+
 - 2026-12-12 — THE DOCUMENTATION AUDIT (the maintainer's request:
   "check if all documentation is up-to-date"). VERIFIED CURRENT:
   README.md (fresh), DESCRIP.MMS (fresh), docs/reference.txt

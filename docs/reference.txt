@@ -224,6 +224,19 @@ Files
 Line endings in memory are always LF; save() translates per filemode.
 Text is 7-bit: bytes >= 0x80 are stripped on load.
 
+VMS files
+---------
+Files are read through the C runtime's TEXT mode, which translates
+the RMS record formats into line breaks: variable-length and VFC
+records load with their record boundaries as newlines, and the
+stream formats' carriage control is normalized. A file whose records
+are not Stream_LF is therefore CONVERTED on save - saves always
+create Stream_LF files with carriage-return carriage control
+(record format Stream_LF, the bytes carrying the filemode's line
+endings; "Unix" in the ^K I screen is the LF mode's name). The
+buffer is sized from the counted text stream, not the physical file
+size, so record files of any layout load fully.
+
 Settings and screen
 -------------------
 ^O D    Toggle display of control characters (shown as underlined

@@ -9,11 +9,19 @@
  *     prompting sibling overwrite_query, and the shell escape
  *     (do_shell, shell_escape).
  * notes:
- *     All file I/O is binary ("rb"/"wb"/"ab"); the atomic save is
- *     UNIX-only (the FAT-safe temp name is a known gap on DOS).
+ *     All file I/O is binary ("rb"/"wb"/"ab") - except VMS reads:
+ *     there the DEC C RTL's TEXT mode is the translator that turns
+ *     the RMS record formats (variable/VFC record boundaries, the
+ *     stream formats' carriage control) into \n-terminated bytes.
+ *     The atomic save is UNIX-only (the FAT-safe temp name is a
+ *     known gap on DOS).
  * ####################################################################### */
-
+ 
 #include "ts.h"
+
+#ifdef VMS
+#include <fcntl.h>			/* open(): the save's record-format pin */
+#endif
 
 /* #######################################################################
  * void quit_func (void)
@@ -339,6 +347,9 @@ int save (char *s_name, char *s_type)
 	int		atomic;				/* Temp file, then rename */
 	char	tmpname[TXTNAME_SIZE + 16];
 #endif
+#ifdef VMS
+	int		lfd;				/* open()'s descriptor */
+#endif
 
 	/* This should never happen: */
 	if (strlen (s_name) == 0)
@@ -368,7 +379,25 @@ int save (char *s_name, char *s_type)
 		s_file = fopen (s_name, s_type);
 	}
 #else
+#ifdef VMS
+	/* Pin the record format at create: a new version of an existing
+	 * file INHERITS record format and carriage control otherwise
+	 * (the DEC C RTL rule) - saving over an old variable-format
+	 * name would stay variable. TextStar's VMS output format is
+	 * Stream_LF with carriage-return carriage control; "wb" (the
+	 * s_type) writes the buffer's LF line endings raw. open() is
+	 * used because it carries the DEC C RTL's RMS attribute strings
+	 * AND compiles against a host variadic open() prototype (the
+	 * vmscheck gate); fdopen wraps the descriptor back into the
+	 * FILE * the write loop expects. */
+	lfd = open (s_name,
+		   s_type[0] == 'a' ? (O_WRONLY | O_CREAT | O_APPEND)
+				    : (O_WRONLY | O_CREAT | O_TRUNC),
+		   0644, "rfm=stmlf", "rat=cr");
+	s_file = (lfd == -1) ? (FILE *) NULL : fdopen (lfd, s_type);
+#else
 	s_file = fopen (s_name, s_type);
+#endif
 #endif
 	if (s_file == (FILE *) NULL)
 	{
@@ -462,6 +491,54 @@ int save (char *s_name, char *s_type)
 	return (1);
 }
 /* #######################################################################
+ * long text_file_len (char *l_name)
+ * purpose:
+ *     Measure a file's TEXT-MODE byte stream: open with "r" (no "b")
+ *     and count the bytes until EOF. On VMS this is the length of the
+ *     stream the DEC C RTL hands over AFTER translating the RMS
+ *     record formats (variable/VFC record boundaries and the stream
+ *     formats' carriage control become line breaks) - the physical
+ *     file size from stat() says nothing about it. The raw stream
+ *     count is an upper bound for what load() stores: its
+ *     translation only ever shrinks (\r\n and a lone \r become \n,
+ *     NULs are dropped).
+ * returns:
+ *     The stream length in bytes, or -1 when the file could not be
+ *     opened.
+ * parameters:
+ *     char *l_name: the file to measure.
+ * notes:
+ *     VMS calls this for the buffer sizing (edit_init); elsewhere it
+ *     is plain unused portable C (on POSIX "r" and "rb" are the same
+ *     read). The file is read once here and once by load(); a file
+ *     that changes in between falls to load()'s gap check
+ *     ("error: file too big", nothing kept).
+ * ####################################################################### */
+long text_file_len (char *l_name)
+{
+	FILE	*l_file;
+	char	inbuf[2048];
+	size_t	got;
+	long	total;
+
+	if ((l_file = fopen (l_name, "r")) == (FILE *) NULL)
+	{
+		return (-1);
+	}
+	total = 0;
+	while ((got = fread (inbuf, 1, sizeof (inbuf), l_file)) > 0)
+	{
+		total += (long) got;
+	}
+	if (ferror (l_file))			/* Read error, not clean EOF */
+	{
+		fclose (l_file);
+		return (-1);
+	}
+	fclose (l_file);
+	return (total);
+}
+/* #######################################################################
  * int load (char *l_name)
  * purpose:
  *     Read a file into the gap (appending at gap_beg), detecting its
@@ -482,6 +559,14 @@ int save (char *s_name, char *s_type)
  *     Used by edit_init() (initial load) and readblk() (insert at
  *     cursor). The gap-shrinking insert checks the space per byte and
  *     rewinds cleanly on overflow.
+ *     VMS: the file is opened in TEXT mode - the DEC C RTL
+ *     translates the RMS record formats (variable/VFC record
+ *     boundaries, the stream formats' carriage control) into
+ *     \n-terminated bytes; a variable-length file therefore loads
+ *     with line breaks, and a non-Stream_LF file is CONVERTED on
+ *     save (saves create Stream_LF with carriage-return carriage
+ *     control). Other platforms open binary ("rb"), which is the
+ *     same read on POSIX.
  * ####################################################################### */
 int load (char *l_name)
 {
@@ -495,7 +580,18 @@ int load (char *l_name)
 	char	inbuf[2048];
 	size_t	got;
 
+#ifdef VMS
+	/* Text mode ("r", no "b"): the DEC C RTL translates the RMS
+	 * record formats - variable-length and VFC record boundaries,
+	 * and the stream formats' carriage control - into
+	 * \n-terminated bytes. Binary mode would hand over raw record
+	 * data with NO boundaries: variable-length text files loaded
+	 * as one long line. The translate loop below normalizes every
+	 * ending to LF either way. */
+	if ((l_file = fopen (l_name, "r")) == (FILE *) NULL)
+#else
 	if ((l_file = fopen (l_name, "rb")) == (FILE *) NULL)
+#endif
 	{
 		return (0);
 	}

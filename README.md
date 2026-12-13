@@ -157,7 +157,10 @@ real ULTRIX hardware.
 removes the objects and executables. The whole port is self-contained
 — unpack the tree, run MMS: the raw keyboard mode (PASTHRU, no TTSYNC,
 Ctrl+T/Y interceptors off) is set up and restored by the program
-itself.
+itself. Text files load through the C RTL's text mode, so RMS record
+formats (variable-length, VFC) load with line breaks; saves always
+create Stream_LF files (carriage-return carriage control) — a file
+loaded in another record format is converted on save.
 
 ## Documentation
 
