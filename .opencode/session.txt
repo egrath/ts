@@ -2684,3 +2684,28 @@ semantics. VERIFIED: four gates + smoke 8/8 + vmscheck + the
 load/save byte-diff vs the pre-round binary BYTE-IDENTICAL. NEXT:
 RUN VMSPROBE (+ DIR/FULL TSOUT_*.DAT) - one run answers both
 mechanisms; then the pinning re-land + the display fix as one round.
+
+== 2026-12-13 - the matrix verdicts: fdopen was the killer; the pin re-landed; replica v2 ==
+
+The probe's create matrix (hardware): (1) plain fopen "wb" creates
+Stream_LF + CR carriage control - the DEC C default IS requirement
+6's format (the 12-10 question closed); (2) fopen + "rfm=stmlf",
+"rat=cr" - write ok, the same format pinned: THE RE-LAND MECHANISM;
+(3)+(4) open() + attrs - open SUCCEEDED (cond 3 = a valid fd,
+TSOUT_3/4 exist WITH the pinned format!) but fdopen returned NULL -
+THE SAVE BUG WAS FDOPEN, one layer later than diagnosed. The pin
+re-landed as save()'s VMS branch: the extended fopen behind
+VMS_HOST_GATE (the host's 2-arg ANSI fopen prototype can't compile
+the extension; the gate's copy degenerates to the plain form; the
+mechanism is VAX-verified instead of gate-covered). The Makefile's
+vmscheck core loops gained -DVMS_HOST_GATE. The load replica re-ran
+clean twice: the SMG primitives fully exonerated (no bottom-row
+scroll, no batch-flush mangling, no erase failure) - the display
+bug lives in TS's paint SHAPE. The probe gained replica v2: the
+PER-CELL paint (probe_cell: one character per smg$put_chars; per
+row: a blank-run clrtoeol then up to 80 single-cell calls; the
+status/ruler writers in the same batch; 20/21/22 pauses; the first
+failing cell's condition in the summary). VERIFIED: four gates +
+smoke 8/8 + vmscheck + the byte-diff vs the pre-round binary
+BYTE-IDENTICAL. Saves confirmed working on the VAX (full rebuild -
+the earlier "still does not work" was the stale binary).

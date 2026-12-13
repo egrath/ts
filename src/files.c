@@ -16,12 +16,8 @@
  *     The atomic save is UNIX-only (the FAT-safe temp name is a
  *     known gap on DOS).
  * ####################################################################### */
- 
-#include "ts.h"
 
-#ifdef VMS
-#include <fcntl.h>			/* open(): the save's record-format pin */
-#endif
+#include "ts.h"
 
 /* #######################################################################
  * void quit_func (void)
@@ -376,7 +372,29 @@ int save (char *s_name, char *s_type)
 		s_file = fopen (s_name, s_type);
 	}
 #else
+#ifdef VMS
+	/* Pin the record format at create: the DEC C RTL's documented
+	 * trailing-attribute extension, hardware-verified by the
+	 * create matrix (TSOUT_2.DAT: Stream_LF + carriage-return
+	 * carriage control). The plain default creates the same
+	 * format, but a new version of an existing file INHERITS the
+	 * old file's record format unless specified - saving over a
+	 * variable-format name would stay variable. Compiles only on
+	 * the target: the host stdio.h prototypes the 2-argument ANSI
+	 * fopen, so the vmscheck gate defines VMS_HOST_GATE and its
+	 * copy degenerates to the plain form - the mechanism is
+	 * verified on the VAX, not by the gate. (open() + the same
+	 * attributes also pins the format - TSOUT_3/4 - but its
+	 * fdopen() wrap returns NULL on DEC C 6.4, which is what broke
+	 * the first attempt.) */
+#ifdef VMS_HOST_GATE
 	s_file = fopen (s_name, s_type);
+#else
+	s_file = fopen (s_name, s_type, "rfm=stmlf", "rat=cr");
+#endif
+#else
+	s_file = fopen (s_name, s_type);
+#endif
 #endif
 	if (s_file == (FILE *) NULL)
 	{

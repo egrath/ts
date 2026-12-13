@@ -147,6 +147,39 @@ static void probe_line (unsigned long *dsp, int row, int col,
 	c = (unsigned long) col;
 	smg$put_chars (dsp, &d, &r, &c, 0, 0, 0, 0);
 }
+static char	pcell;			/* the per-cell paint's byte */
+static struct dsc$descriptor_s pcelld;
+
+/* #######################################################################
+ * static unsigned long probe_cell (unsigned long *dsp, int row,
+ *     int col, char ch)
+ * purpose:
+ *     Write ONE character at one display cell - TextStar's actual
+ *     paint granularity (the backend's put_text writes single
+ *     characters through smg$put_chars; the row-string probe_line
+ *     cannot reproduce that call pattern).
+ * returns:
+ *     The smg$put_chars condition value.
+ * parameters:
+ *     unsigned long *dsp: the probe display id.
+ *     int row, int col: 1-based display coordinates.
+ *     char ch: the character.
+ * ####################################################################### */
+static unsigned long probe_cell (unsigned long *dsp, int row, int col,
+	char ch)
+{
+	unsigned long	r;
+	unsigned long	c;
+
+	pcell = ch;
+	pcelld.dsc$w_length = 1;
+	pcelld.dsc$b_dtype = DSC$K_DTYPE_T;
+	pcelld.dsc$b_class = DSC$K_CLASS_S;
+	pcelld.dsc$a_pointer = &pcell;
+	r = (unsigned long) row;
+	c = (unsigned long) col;
+	return (smg$put_chars (dsp, &pcelld, &r, &c, 0, 0, 0, 0));
+}
 /* #######################################################################
  * static unsigned long tt_sense (unsigned short chan, unsigned long *buf)
  * purpose:
@@ -393,6 +426,10 @@ int main (void)
 	int		m4err;
 	int		m4c;
 	int		lr_n;			/* the replica's row counter */
+	int		ic;			/* the per-cell paint's col */
+	int		nc;			/* the paint line's length */
+	unsigned long	lr_w;			/* the first failing cell */
+	char		blanks[81];		/* the clrtoeol's blank run */
 	unsigned short	tt_chan;
 	unsigned short	term;
 	char		devnam[64];
@@ -480,6 +517,8 @@ int main (void)
 	m3c = 0;
 	m4err = 0;
 	m4c = 0;
+	lr_w = 1;
+	blanks[0] = 0;
 	trm_report ();
 
 	/* Step 1: assign the interactive terminal. */
@@ -1427,6 +1466,95 @@ int main (void)
 	lr_d = smg$delete_virtual_display (&lr_ruler);
 	lr_d = smg$delete_virtual_display (&lr_edit);
 
+	/* Step 11b: THE PER-CELL REPLICA - step 11 painted whole ROW
+	 * strings and stayed clean at every threshold, so the
+	 * remaining difference to TextStar's paint is the granularity:
+	 * the backend's put_text writes ONE CHARACTER per smg$put_chars
+	 * (per row: a blank-run clrtoeol, then up to 80 single-cell
+	 * calls), plus the status and ruler writers in the same batch.
+	 * This replica paints that exact shape - 20 / 21 / 22 rows
+	 * with a pause per flush. If the board garbles HERE, the
+	 * mechanism is the per-cell call pattern (and the failure
+	 * condition is in the summary); if it stays clean, the trigger
+	 * is the load's sequence context and the probe gets diffed
+	 * against the backend call by call. */
+	memset (blanks, ' ', 80);
+	blanks[80] = 0;
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	lr_c1 = smg$create_virtual_display (&one, &cols, &lr_status);
+	row = 1;
+	col = 1;
+	lr_c2 = smg$paste_virtual_display (&lr_status, &pb, &row, &col);
+	lr_c1 = smg$create_virtual_display (&one, &cols, &lr_ruler);
+	row = 2;
+	lr_c2 = smg$paste_virtual_display (&lr_ruler, &pb, &row, &col);
+	lr_rows = 22;
+	lr_c1 = smg$create_virtual_display (&lr_rows, &cols, &lr_edit);
+	row = 3;
+	lr_c2 = smg$paste_virtual_display (&lr_edit, &pb, &row, &col);
+	for (lr_n = 1; lr_n <= 20; lr_n++)
+	{
+		nc = sprintf (line, "CELL row %02d of 22 - per-char puts",
+			lr_n);
+		probe_line (&lr_edit, lr_n, 1, blanks);	/* the clrtoeol */
+		lr_w = 1;
+		for (ic = 1; ic <= nc; ic++)
+		{
+			status = probe_cell (&lr_edit, lr_n, ic,
+				line[ic - 1]);
+			if (!(status & 1) && (lr_w & 1))
+			{
+				lr_w = status;	/* the first failure wins */
+			}
+		}
+	}
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_status, 1, 1, "STATUS LINE - per-cell replica");
+	probe_line (&lr_edit, 24, 1, "20 rows PER CELL - key: 21st");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	probe_line (&lr_edit, 21, 1, blanks);
+	nc = sprintf (line, "CELL row 21 of 22 - per-char puts");
+	for (ic = 1; ic <= nc; ic++)
+	{
+		status = probe_cell (&lr_edit, 21, ic, line[ic - 1]);
+		if (!(status & 1) && (lr_w & 1))
+		{
+			lr_w = status;
+		}
+	}
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_edit, 24, 1, "21 rows PER CELL - key: bottom");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	probe_line (&lr_edit, 22, 1, blanks);
+	nc = sprintf (line, "CELL row 22 of 22 - THE BOTTOM ROW");
+	for (ic = 1; ic <= nc; ic++)
+	{
+		status = probe_cell (&lr_edit, 22, ic, line[ic - 1]);
+		if (!(status & 1) && (lr_w & 1))
+		{
+			lr_w = status;
+		}
+	}
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_status, 1, 1, "STATUS LINE - per-cell replica");
+	probe_line (&lr_edit, 24, 1, "22 rows PER CELL - SCROLLED? - key");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	/* The ^K I shape on the per-cell paint: erase in-batch. */
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	lr_e = smg$erase_display (&lr_edit);
+	probe_line (&lr_status, 1, 1, "STATUS LINE - after the erase");
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_d = smg$delete_virtual_display (&lr_status);
+	lr_d = smg$delete_virtual_display (&lr_ruler);
+	lr_d = smg$delete_virtual_display (&lr_edit);
+
 	/* Step 12: THE CREATE MATRIX - the save-pin mechanism. The
 	 * maintainer's report: saving via open() + "rfm=stmlf",
 	 * "rat=cr" + fdopen() fails on the target ("error: failed to
@@ -1633,6 +1761,8 @@ int main (void)
 		(unsigned int) lr_c1, (unsigned int) lr_c2);
 	printf ("              erase in-batch %08X  unbatched %08X  delete %08X\n",
 		(unsigned int) lr_e, (unsigned int) lr_e2, (unsigned int) lr_d);
+	printf ("per-cell replica: first failing cell %08X  (1 = none)\n",
+		(unsigned int) lr_w);
 	printf ("create matrix (DIR/FULL TSOUT_*.DAT for the formats):\n");
 	printf ("  1 plain fopen wb        : %s%s\n",
 		m1err ? "WRITE FAILED" : "write ok",

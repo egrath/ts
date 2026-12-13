@@ -80,12 +80,12 @@ vmscheck :
 	cc -c ${CFLAGS} -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
 	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs ${SRCDIR}/io_vms.c -o /dev/null
 	for f in command data display edit ts help macro search blocks files; do \
-		gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS ${SRCDIR}/$$f.c -o /dev/null || exit 1; \
+		gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS -DVMS_HOST_GATE ${SRCDIR}/$$f.c -o /dev/null || exit 1; \
 	done
 	@rm -rf build/vmscheck
 	@mkdir -p build/vmscheck
 	for f in command data display edit ts help macro search blocks files; do \
-		gcc-16 -c -O2 -std=c89 -DVMS ${SRCDIR}/$$f.c -o build/vmscheck/$$f.o || exit 1; \
+		gcc-16 -c -O2 -std=c89 -DVMS -DVMS_HOST_GATE ${SRCDIR}/$$f.c -o build/vmscheck/$$f.o || exit 1; \
 	done
 	@gcc-16 -c -O2 -std=c89 -Itests/vms-stubs ${SRCDIR}/io_vms.c -o build/vmscheck/io_vms.o
 	@gcc-16 -c -O2 -std=c89 tests/vms-stubs/smgstub.c -o build/vmscheck/smgstub.o

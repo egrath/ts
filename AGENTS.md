@@ -280,6 +280,42 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-13 — THE PROBE'S VERDICT ROUND: the create matrix named
+  the save bug's layer, the pinning re-landed on the proven
+  mechanism, and the load replica exonerated the SMG primitives -
+  twice. THE CREATE MATRIX (hardware): (1) plain fopen "wb" creates
+  Stream_LF + carriage-return carriage control - the DEC C default
+  IS requirement 6's format, the 2026-12-10 "expected stream-LF"
+  question closed as verified fact; (2) fopen + "rfm=stmlf",
+  "rat=cr" - write ok, the same format pinned explicitly: THE
+  RE-LAND MECHANISM (save()'s VMS branch now uses the extended
+  fopen behind VMS_HOST_GATE - the host's 2-argument ANSI fopen
+  prototype cannot compile the extension, so the gate's copy
+  degenerates to the plain form and the mechanism is
+  VAX-verified instead of gate-covered; the pinning's job is the
+  version-inheritance edge: a new version of an existing file
+  inherits the old record format unless specified); (3)+(4)
+  open() + the attributes - the open SUCCEEDED (cond 00000003 = a
+  valid fd; TSOUT_3/4 exist WITH the pinned format!) but fdopen
+  returned NULL - THE SAVE BUG WAS FDOPEN, one layer later than
+  diagnosed; the 0-byte TSOUT_3/4 are the proof. THE LOAD REPLICA
+  (hardware, twice): the TS display set in the permanent batch,
+  painted 20/21/22 rows - ALL CLEAN; the in-batch and unbatched
+  erase_display both clean. The SMG primitives are exonerated
+  ENTIRELY: no bottom-row scroll, no batch-flush mangling, no
+  erase failure - the display bug lives in TextStar's paint SHAPE,
+  most likely the per-cell granularity (put_text = ONE character
+  per smg$put_chars, ~1700 calls for a full screen, vs the
+  replica's 22 row-strings) or the load's sequence context. THE
+  NEXT INSTRUMENT (landed with this round): replica v2 - the
+  per-cell paint (per row: a blank-run clrtoeol, then per-
+  character probe_cell puts, the status/ruler writers in the same
+  batch, 20/21/22 pauses, the first failing cell's condition in
+  the summary). If v2 garbles: bisect cell-by-cell inside the
+  probe; if clean: diff the probe against the backend call by
+  call. VERIFIED: the four gates + smoke 8/8 + vmscheck + the
+  load/save byte-diff vs the pre-round binary BYTE-IDENTICAL.
+
 - 2026-12-13 — THE HARDWARE-PASS ROUND ON THE RMS FIX: the save
   pinning BROKE saves on the target; the display bug THRESHOLDED.
   BUG 1 (the maintainer: "writing file test.txt ... error: failed
