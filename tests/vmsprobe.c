@@ -51,6 +51,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <fcntl.h>
+#include <unistd.h>
 #include <descrip.h>
 #include <ssdef.h>
 #include <iodef.h>
@@ -89,6 +91,7 @@ extern int smg$read_keystroke ();
 extern int smg$begin_pasteboard_update ();
 extern int smg$end_pasteboard_update ();
 extern int smg$delete_virtual_display ();
+extern int smg$erase_display ();
 extern int smg$delete_pasteboard ();
 extern int smg$delete_virtual_keyboard ();
 extern int sys$assign ();
@@ -364,6 +367,32 @@ int main (void)
 	unsigned long	ov_rows;
 	unsigned long	one;
 	unsigned long	ov_c1;
+	unsigned long	lr_status;		/* the load replica's displays */
+	unsigned long	lr_ruler;
+	unsigned long	lr_edit;
+	unsigned long	lr_rows;
+	unsigned long	lr_b1;			/* the replica's batch calls */
+	unsigned long	lr_b2;
+	unsigned long	lr_c1;			/* the replica's creates */
+	unsigned long	lr_c2;
+	unsigned long	lr_e;			/* the erase, in-batch */
+	unsigned long	lr_e2;			/* the erase, unbatched */
+	unsigned long	lr_d;			/* the replica's deletes */
+	unsigned long	m3;			/* the create matrix's fds */
+	unsigned long	m4;
+	FILE		*m1;			/* the create matrix's FILEs */
+	FILE		*m2;
+	FILE		*m3f;
+	FILE		*m4f;
+	int		m1err;			/* the matrix's write/close */
+	int		m1c;
+	int		m2err;
+	int		m2c;
+	int		m3err;
+	int		m3c;
+	int		m4err;
+	int		m4c;
+	int		lr_n;			/* the replica's row counter */
 	unsigned short	tt_chan;
 	unsigned short	term;
 	char		devnam[64];
@@ -426,6 +455,31 @@ int main (void)
 	rec_del = 0;
 	rec_cre = 0;
 	rec_done = 0;
+	lr_status = 0;
+	lr_ruler = 0;
+	lr_edit = 0;
+	lr_rows = 0;
+	lr_b1 = 0;
+	lr_b2 = 0;
+	lr_c1 = 0;
+	lr_c2 = 0;
+	lr_e = 0;
+	lr_e2 = 0;
+	lr_d = 0;
+	m3 = (unsigned long) -1;
+	m4 = (unsigned long) -1;
+	m1 = (FILE *) NULL;
+	m2 = (FILE *) NULL;
+	m3f = (FILE *) NULL;
+	m4f = (FILE *) NULL;
+	m1err = 0;
+	m1c = 0;
+	m2err = 0;
+	m2c = 0;
+	m3err = 0;
+	m3c = 0;
+	m4err = 0;
+	m4c = 0;
 	trm_report ();
 
 	/* Step 1: assign the interactive terminal. */
@@ -1300,6 +1354,173 @@ int main (void)
 		}
 	}
 
+	/* Step 11: THE LOAD REPLICA - the display bug's instrument. The
+	 * maintainer's hardware findings: a file with 20 lines loads
+	 * clean, 22 lines (= editlines: text reaches the display's
+	 * BOTTOM row) garbles the board - the ruler renders in the
+	 * status row, the status update is lost, smg$erase_display
+	 * leaves stale cells (the ^K I mixing), the cursor cannot
+	 * reach the top rows. ROWS trigger it, not bytes (a 16 KB
+	 * file in 20 long lines loads clean) and not the record
+	 * format (a Stream_LF file garbles too). This replica runs
+	 * the exact sequence inside the permanent update batch, one
+	 * observation per keystroke: paint 20 rows / flush, row 21 /
+	 * flush, THE BOTTOM ROW (22) / flush - WATCH whether the
+	 * physical screen scrolls - then smg$erase_display over the
+	 * full-height paint (never probed before - zero coverage),
+	 * then the same writes UNBATCHED. Every condition is kept for
+	 * the durable summary. */
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	lr_c1 = smg$create_virtual_display (&one, &cols, &lr_status);
+	row = 1;
+	col = 1;
+	lr_c2 = smg$paste_virtual_display (&lr_status, &pb, &row, &col);
+	lr_c1 = smg$create_virtual_display (&one, &cols, &lr_ruler);
+	row = 2;
+	lr_c2 = smg$paste_virtual_display (&lr_ruler, &pb, &row, &col);
+	lr_rows = 22;
+	lr_c1 = smg$create_virtual_display (&lr_rows, &cols, &lr_edit);
+	row = 3;
+	lr_c2 = smg$paste_virtual_display (&lr_edit, &pb, &row, &col);
+	probe_line (&lr_status, 1, 1, "STATUS LINE - the load replica");
+	probe_line (&lr_ruler, 1, 1, "ruler");
+	for (lr_n = 1; lr_n <= 20; lr_n++)
+	{
+		sprintf (line, "row %02d of 22 - short lines, in-batch", lr_n);
+		probe_line (&lr_edit, lr_n, 1, line);
+	}
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_edit, 24, 1, "20 rows painted - key: 21st");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	probe_line (&lr_edit, 21, 1, "row 21 of 22 - in-batch");
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_edit, 24, 1, "21 rows - key: THE BOTTOM ROW");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	probe_line (&lr_edit, 22, 1, "row 22 of 22 - THE BOTTOM ROW");
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	probe_line (&lr_edit, 24, 1, "22 rows - DID THE SCREEN SCROLL? - key");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	/* The ^K I shape: erase the full-height paint + the status
+	 * repaint, IN-BATCH. */
+	lr_b1 = smg$begin_pasteboard_update (&pb);
+	lr_e = smg$erase_display (&lr_edit);
+	probe_line (&lr_status, 1, 1, "STATUS LINE - after the erase");
+	sprintf (line, "erase status %08X - stale cells above? - key",
+		(unsigned int) lr_e);
+	probe_line (&lr_status, 1, 30, line);
+	lr_b2 = smg$end_pasteboard_update (&pb);
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	/* The same dance UNBATCHED: erase + writes are immediate. */
+	lr_e2 = smg$erase_display (&lr_edit);
+	probe_line (&lr_edit, 1, 1, "unbatched erase + paint - stale cells?");
+	probe_line (&lr_status, 1, 1, "STATUS LINE - unbatched");
+	probe_line (&lr_ruler, 1, 1, "ruler - unbatched");
+	term = 0;
+	smg$read_keystroke (&kbd, &term);
+	lr_d = smg$delete_virtual_display (&lr_status);
+	lr_d = smg$delete_virtual_display (&lr_ruler);
+	lr_d = smg$delete_virtual_display (&lr_edit);
+
+	/* Step 12: THE CREATE MATRIX - the save-pin mechanism. The
+	 * maintainer's report: saving via open() + "rfm=stmlf",
+	 * "rat=cr" + fdopen() fails on the target ("error: failed to
+	 * write to file", the file not created) - the open() flag
+	 * path is the wrong mechanism (fopen's RTL defaults handle
+	 * stream access; open()'s may need ctx=stm). Four mechanisms,
+	 * one file each, one line written and closed: the conditions
+	 * go to the durable summary, and the FILES stay for DIR/FULL -
+	 * the record format each got IS the answer (TSOUT_1 also
+	 * reports what the plain default creates). */
+	m1 = fopen ("TSOUT_1.DAT", "wb");
+	if (m1 != (FILE *) NULL)
+	{
+		fputs ("TextStar create matrix: plain fopen wb\n", m1);
+		m1err = ferror (m1);
+		m1c = fclose (m1);
+		m1 = (FILE *) NULL;
+	}
+	else
+	{
+		m1err = 1;
+		m1c = 0;
+	}
+#ifdef VMS_HOST_GATE
+	/* The gate's host stdio.h prototypes the 2-argument ANSI
+	 * fopen - the DEC C RTL's documented trailing-attribute
+	 * extension compiles only on the target (see the vmscheck
+	 * entry in AGENTS.md). The gate's variant degenerates to the
+	 * plain form; the mechanism is verified on the target. */
+	m2 = fopen ("TSOUT_2.DAT", "wb");
+#else
+	m2 = fopen ("TSOUT_2.DAT", "wb", "rfm=stmlf", "rat=cr");
+#endif
+	if (m2 != (FILE *) NULL)
+	{
+		fputs ("TextStar create matrix: fopen + rfm=stmlf rat=cr\n", m2);
+		m2err = ferror (m2);
+		m2c = fclose (m2);
+		m2 = (FILE *) NULL;
+	}
+	else
+	{
+		m2err = 1;
+		m2c = 0;
+	}
+	m3 = open ("TSOUT_3.DAT", O_WRONLY | O_CREAT | O_TRUNC, 0644,
+		"rfm=stmlf", "rat=cr");
+	if (m3 != (unsigned long) -1)
+	{
+		m3f = fdopen (m3, "wb");
+		if (m3f != (FILE *) NULL)
+		{
+			fputs ("TextStar create matrix: open + attrs + fdopen\n",
+				m3f);
+			m3err = ferror (m3f);
+			m3c = fclose (m3f);
+		}
+		else
+		{
+			m3err = 1;
+			m3c = -1;
+		}
+		close ((int) m3);
+	}
+	else
+	{
+		m3err = 1;
+		m3c = 0;
+	}
+	m4 = open ("TSOUT_4.DAT", O_WRONLY | O_CREAT | O_TRUNC, 0644,
+		"rfm=stmlf", "rat=cr", "ctx=stm");
+	if (m4 != (unsigned long) -1)
+	{
+		m4f = fdopen (m4, "wb");
+		if (m4f != (FILE *) NULL)
+		{
+			fputs ("TextStar create matrix: open + attrs + ctx=stm\n",
+				m4f);
+			m4err = ferror (m4f);
+			m4c = fclose (m4f);
+		}
+		else
+		{
+			m4err = 1;
+			m4c = -1;
+		}
+		close ((int) m4);
+	}
+	else
+	{
+		m4err = 1;
+		m4c = 0;
+	}
+
 	/* Teardown: SMG first, then the original terminal configuration
 	 * (verified by reading it back), then the CLI mask, then the
 	 * channel. */
@@ -1407,5 +1628,23 @@ int main (void)
 	{
 		printf ("kbd recovery: not attempted (no failed read)\n");
 	}
+	printf ("load replica: batch %08X/%08X  last create %08X  last paste %08X\n",
+		(unsigned int) lr_b1, (unsigned int) lr_b2,
+		(unsigned int) lr_c1, (unsigned int) lr_c2);
+	printf ("              erase in-batch %08X  unbatched %08X  delete %08X\n",
+		(unsigned int) lr_e, (unsigned int) lr_e2, (unsigned int) lr_d);
+	printf ("create matrix (DIR/FULL TSOUT_*.DAT for the formats):\n");
+	printf ("  1 plain fopen wb        : %s%s\n",
+		m1err ? "WRITE FAILED" : "write ok",
+		m1c ? "  close FAILED" : "");
+	printf ("  2 fopen + rfm=stmlf cr  : %s%s\n",
+		m2err ? "WRITE FAILED" : "write ok",
+		m2c ? "  close FAILED" : "");
+	printf ("  3 open + attrs + fdopen : %s%s  open cond %08lX\n",
+		m3err ? "WRITE FAILED" : "write ok",
+		m3c ? "  close FAILED" : "", m3);
+	printf ("  4 open + attrs + ctx=stm: %s%s  open cond %08lX\n",
+		m4err ? "WRITE FAILED" : "write ok",
+		m4c ? "  close FAILED" : "", m4);
 	return (cfg_ok ? 0 : 1);
 }

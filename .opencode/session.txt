@@ -2647,3 +2647,40 @@ Hardware checklist: the format matrix (variable/Stream_CR/Stream/
 VFC/Stream_LF), the save-over-variable pinning test via DIR/FULL,
 ^K-R each format, the many-short-lines sizing stress, the trailing
 \n nuance.
+
+== 2026-12-13 - the hardware pass broke saves; the display bug thresholded ==
+
+The maintainer's hardware pass on the RMS fix: (1) SAVES BROKE -
+open() + "rfm=stmlf","rat=cr" + fdopen() fails on DEC C 6.4 ("error:
+failed to write to file", the file not created). The UNIX-emulation
+open()'s flag path evidently cannot take the RMS attribute create
+(fopen's defaults handle stream access; open()'s may need ctx=stm or
+refuses outright). REVERTED save()'s VMS branch to plain fopen
+(s_type) - the proven mechanism; saves functional again. The probe
+gained the CREATE MATRIX: TSOUT_1 plain fopen wb / TSOUT_2 fopen +
+attrs (the extended fopen compiles only on the target - the gate
+defines VMS_HOST_GATE, the host stdio.h prototypes the 2-arg ANSI
+fopen) / TSOUT_3 open + attrs + fdopen / TSOUT_4 open + attrs +
+"ctx=stm" - conditions in the durable summary, the FILES LEFT for
+DIR/FULL: the format each got IS the answer (TSOUT_1 also answers
+the "does the plain default create stmlf?" question from 12-10).
+(2) THE DISPLAY BUG THRESHOLDED by the maintainer's matrix: 20 lines
+clean / 22 lines (== editlines: text on the edit display's BOTTOM
+row) garbles; 16 KB in 20 long lines clean (bytes exonerated); a
+Stream_LF file garbles (the format exonerated - and the text-mode
+translation with it). Symptom set: the ruler in the status row, the
+status update lost (^O L restores), smg$erase_display leaves the
+document's cells (the ^K I mixing - the routine had ZERO probe
+coverage: displays were pasted/painted/deleted, never erased), the
+scroll repaints fill the top rows with document text, the cursor
+cannot reach the top rows. PRIME MECHANISM: one scroll-class event
+when the first paint touches the display's bottom row - SMG's
+absolute-row writes then land model-correct while the terminal
+sits one row off. The probe gained the LOAD REPLICA: the TS display
+set in the permanent batch, painted 20/21/22 rows with a pause per
+flush (WATCH the board scroll), then the erase in-batch, then
+unbatched - splitting the batch-flush theory from SMG's bottom-row
+semantics. VERIFIED: four gates + smoke 8/8 + vmscheck + the
+load/save byte-diff vs the pre-round binary BYTE-IDENTICAL. NEXT:
+RUN VMSPROBE (+ DIR/FULL TSOUT_*.DAT) - one run answers both
+mechanisms; then the pinning re-land + the display fix as one round.

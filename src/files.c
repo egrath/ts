@@ -347,9 +347,6 @@ int save (char *s_name, char *s_type)
 	int		atomic;				/* Temp file, then rename */
 	char	tmpname[TXTNAME_SIZE + 16];
 #endif
-#ifdef VMS
-	int		lfd;				/* open()'s descriptor */
-#endif
 
 	/* This should never happen: */
 	if (strlen (s_name) == 0)
@@ -379,25 +376,7 @@ int save (char *s_name, char *s_type)
 		s_file = fopen (s_name, s_type);
 	}
 #else
-#ifdef VMS
-	/* Pin the record format at create: a new version of an existing
-	 * file INHERITS record format and carriage control otherwise
-	 * (the DEC C RTL rule) - saving over an old variable-format
-	 * name would stay variable. TextStar's VMS output format is
-	 * Stream_LF with carriage-return carriage control; "wb" (the
-	 * s_type) writes the buffer's LF line endings raw. open() is
-	 * used because it carries the DEC C RTL's RMS attribute strings
-	 * AND compiles against a host variadic open() prototype (the
-	 * vmscheck gate); fdopen wraps the descriptor back into the
-	 * FILE * the write loop expects. */
-	lfd = open (s_name,
-		   s_type[0] == 'a' ? (O_WRONLY | O_CREAT | O_APPEND)
-				    : (O_WRONLY | O_CREAT | O_TRUNC),
-		   0644, "rfm=stmlf", "rat=cr");
-	s_file = (lfd == -1) ? (FILE *) NULL : fdopen (lfd, s_type);
-#else
 	s_file = fopen (s_name, s_type);
-#endif
 #endif
 	if (s_file == (FILE *) NULL)
 	{

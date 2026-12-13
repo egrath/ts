@@ -93,8 +93,8 @@ vmscheck :
 	@gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs tests/vms-flow.c -o build/vmscheck/vms-flow.o
 	@gcc-16 -O2 -std=c89 build/vmscheck/vms-flow.o build/vmscheck/smgstub.o -o build/vmscheck/vms-flow
 	@build/vmscheck/vms-flow
-	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
-	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
+	cc -c -O2 -std=c89 -Wall -Werror -DVMS_HOST_GATE -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
+	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DVMS_HOST_GATE -Itests/vms-stubs tests/vmsprobe.c -o /dev/null
 	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vms-flow.c -o /dev/null
 	@rm -rf build/vmscheck
 	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS + vmsprobe compile clean, link clean, flow test passed"

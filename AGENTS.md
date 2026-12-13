@@ -280,6 +280,69 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-13 — THE HARDWARE-PASS ROUND ON THE RMS FIX: the save
+  pinning BROKE saves on the target; the display bug THRESHOLDED.
+  BUG 1 (the maintainer: "writing file test.txt ... error: failed
+  to write to file", the file not created): my open() + "rfm=stmlf,
+  rat=cr" + fdopen() mechanism fails on DEC C 6.4 - the UNIX-
+  emulation open()'s flag path evidently cannot take the RMS
+  attribute create (fopen's RTL defaults handle stream access;
+  open()'s flag path apparently cannot, possibly needing ctx=stm
+  or refusing outright). THE INTERIM REVERT: save()'s VMS branch
+  back to plain fopen (s_type) - the mechanism every pre-round
+  hardware pass proved working; saves are functional again. THE
+  INSTRUMENT for the re-land: the probe gained the CREATE MATRIX -
+  four mechanisms, one file each (TSOUT_1 plain fopen wb /
+  TSOUT_2 fopen + "rfm=stmlf","rat=cr" / TSOUT_3 open + attrs +
+  fdopen / TSOUT_4 open + attrs + "ctx=stm"), each create + write
+  + close with the conditions in the durable summary and the
+  FILES LEFT for DIR/FULL - the record format each got IS the
+  answer (TSOUT_1 also finally reports what the plain default
+  creates - the "expected stream-LF" question from 2026-12-10).
+  The extended-fopen variant compiles only on the target: the
+  gate defines VMS_HOST_GATE (the host stdio.h prototypes the
+  2-argument ANSI fopen; the DEC C RTL's trailing-attribute
+  extension is target-only) - the gate's copy degenerates to the
+  plain form, the mechanism is verified on the VAX.
+  BUG 2 (the display garble): the maintainer's discriminating
+  matrix pinned it EXACTLY - a file with 20 lines loads clean,
+  22 lines (== editlines: the text reaches the edit display's
+  BOTTOM row) garbles; 16 KB in 20 long lines loads clean (bytes
+  exonerated); a Stream_LF file garbles too (the record format
+  exonerated - and the text-mode translation with it). THE
+  SYMPTOM SET, all consistent with ONE board-level event: the
+  ruler renders in the status row, the status update is lost
+  entirely (^O L restores it), smg$erase_display leaves the
+  document's cells (the ^K I "mixing" - the fields paint over
+  uncleared rows, column-aligned with the original text), the
+  scroll repaints fill the top rows with document text, and the
+  cursor cannot reach the top rows (the display's content sits
+  above stale cells it no longer addresses). THE PRIME MECHANISM:
+  a single scroll-class event when the first paint touches the
+  display's bottom row - after it SMG's absolute-row writes land
+  at their model-correct rows while the terminal's content sits
+  one row off. The alternates: the 5.5 batch flush mangling a
+  full-height dirty set (the never-answered "diff vs full
+  repaint" question), or SMG's scroll-region semantics. THE
+  INSTRUMENT: the probe gained the LOAD REPLICA - the TS display
+  set (status/ruler/22-row edit) inside the permanent update
+  batch, painted row by row (20 / 21 / 22 = the bottom row), a
+  keystroke pause and an eye on the board after each flush; then
+  smg$erase_display over the full-height paint (the ^K I shape -
+  the routine had ZERO probe coverage: displays were pasted,
+  painted and deleted but never erased), then the same dance
+  UNBATCHED - in-batch vs unbatched splits the batch-flush
+  theory from the SMG semantics. ALSO LEARNED: the first byte-diff
+  attempt of the RMS round shared its data file between the two
+  runs - the reference's SAVE was the new run's INPUT (doubled
+  content, false diff); every differential run gets fresh input
+  files (the stray-files lesson's sibling). VERIFIED: the four
+  gates + smoke 8/8 + vmscheck + the load/save byte-diff vs the
+  pre-round binary BYTE-IDENTICAL (the revert restores the exact
+  UNIX code; text_file_len is uncalled off-VMS). NEXT HARDWARE
+  PASS: RUN VMSPROBE (the load replica + the create matrix +
+  DIR/FULL TSOUT_*.DAT), then the fixes close as one round.
+
 - 2026-12-13 — VMS RMS text-file compatibility (the maintainer's
   work order: variable-length RMS text files loaded as ONE LINE -
   Stream_LF files displayed fine, both file types carry
