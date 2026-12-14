@@ -2849,3 +2849,32 @@ warnings). VERIFIED: Makefile.amiga + amigacheck zero-warning (hunk
 executables at -O4/68020), the other gates + smoke 8/8 (io_amiga.c
 + the two Makefiles). NEXT: hold a key, release, backspace - one
 step, crisp deletion.
+
+== 2026-12-14 - the Amiga backend, round six: the key FIFO + the refresh repair ==
+
+The maintainer's findings: the blank screen until a key (loading a
+file, blank until cursor-down, "then shown immediately at whole");
+fast typing lags ("nothing, then everything at an instant");
+backspace fixed. THE ROOT: the blit's coalescing counted the PORT's
+pending messages - every key leaves a KEY-UP: the ENTER's key-up
+lands DURING the load's display cycle (the blit skips - the page
+sits on the backing bitmap unblitted), the arrow's key-up during a
+scroll (the same skip), ^K/^O/^Q blit via ts_refresh BEFORE their
+key-up arrives ("immediately updates") - the "sometimes" = the
+release timing vs the cycle's paint duration. And the round-five
+pre-read blit was DEAD CODE (the blit ran before the pop: the
+message itself made the port look busy). FIX (1): the BACKEND KEY
+FIFO - the pump drains the port wholesale (key-ups replied and
+discarded; key-downs translated and queued; REFRESHWINDOW
+handled); the reads serve the FIFO; the pushback LIFO on top; the
+peek pops. FIX (2): the blit at the SERVE side (after the pop) +
+the BEAM-SYNCED catch-up: the_blit(sync) - mid-cycle blits keep
+the plain skip; the read-side blit does WaitTOF + blit when the
+FIFO holds a backlog (a burst shows per-frame progress at 50Hz).
+FIX (3): SIMPLE_REFRESH + IDCMP_REFRESHWINDOW - no stale restore
+buffer; every re-exposure answers with a full-band blit (the
+blank-until-a-key class dies at the root). VERIFIED: Makefile.amiga
++ amigacheck zero-warning, cc/gcc-16/wcc/mingw + smoke 8/8
+(io_amiga.c only). NEXT: the hardware pass - the load paints
+immediately, scrolling tracks, bursts show progress, pull-to-front
+repairs instantly.

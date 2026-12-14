@@ -317,6 +317,51 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round six (the maintainer's
+  findings: the blank screen until a key - "loading a file which
+  should fill the screen, blank until cursor-down, then the whole
+  page at once"; the fast-typing lag "nothing, then everything at
+  an instant"; backspace fixed). THE ROOT, found by combining
+  the round-five coalescing with the maintainer's repros: the
+  blit's coalescing check counted the PORT's pending messages -
+  and EVERY key leaves a KEY-UP behind: the ENTER that confirmed
+  a ^K-L load delivers its key-up DURING the load's display
+  cycle (the blit skips - the page sits painted on the backing
+  bitmap, unblitted, until the next key), the arrow's key-up
+  lands mid-cycle during a scroll (the same skip), the ^K/^O/
+  ^Q paths blit via ts_refresh BEFORE their key-up arrives
+  ("immediately updates") - the "sometimes" was literally the
+  release timing versus the cycle's paint duration. And the
+  round-five pre-read blit was DEAD CODE (the blit ran BEFORE
+  popping: the message being read made the port look busy).
+  THE FIX, round six: (1) THE BACKEND KEY FIFO - the pump
+  (the_read's replacement) drains the IDCMP port wholesale:
+  key-ups replied and DISCARDED (they carry no key - the noise
+  dies structurally), key-downs translated (the fixed table +
+  MapRawKey's multi-byte results all queue), REFRESHWINDOW
+  handled (below); the reads serve the FIFO; the pushback LIFO
+  (ts_unread_key) sits on top; the peek pops (the io_vms/
+  curses consume contract, key_scan re-pushes). (2) THE BLIT
+  MOVES TO THE SERVE SIDE of the read (after the pop - the
+  queue reflects the true remainder; the dead pre-read blit
+  buried) with the BEAM-SYNCED CATCH-UP: the_blit(sync) -
+  the mid-cycle blits keep the plain coalesce-skip, the
+  read-side blit does WaitTOF + blit when the FIFO holds a
+  backlog (a burst shows PER-FRAME progress at up to 50Hz
+  instead of the all-at-once dump, and the tearing class dies
+  with it). (3) SIMPLE_REFRESH + IDCMP_REFRESHWINDOW: the
+  window no longer trusts Intuition's stale restore buffer -
+  every re-exposure (pull-to-front, uncover) delivers the
+  refresh message and the pump answers with a full-band blit
+  of the current state: the blank-until-a-key class dies at
+  the root (also saves the SMART buffer's memory). VERIFIED:
+  Makefile.amiga + amigacheck zero-warning (both binaries hunk
+  executables at -O4/68020), cc/gcc-16/wcc/mingw + smoke 8/8
+  (io_amiga.c only). NEXT HARDWARE PASS: the load paints
+  immediately; scrolling tracks every keystroke; a burst shows
+  smooth per-frame progress; pulling the screen to front
+  repaints instantly.
+
 - 2026-12-14 — THE AMIGA BACKEND, round five (the maintainer's
   repro: single keys clean, but HOLDING a key and then pressing
   backspace - "it continues going in the right direction first" -

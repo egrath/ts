@@ -151,14 +151,20 @@ static int	wrows[TS_WIN_COUNT];		/* the region's rows */
 static int	blit_y1 = 0x7FFFFFFF;
 static int	blit_y2 = -1;			/* empty until a draw */
 
-/* The input buffers: the pushback LIFO (the ULTRIX/VMS pattern)
- * and the MapRawKey leftover (a dead-key or Alt combo can map to
- * several bytes; the reads serve one at a time). */
+/* The input surface: the backend's own KEY FIFO. The pump drains
+ * the IDCMP port wholesale - key-ups are replied and DISCARDED
+ * (they carry no key; letting them sit made the blit's coalescing
+ * check see phantom input: the load's ENTER key-up arriving mid-
+ * paint skipped the page's blit, "blank until a key"), key-downs
+ * are translated and queued. The reads serve the FIFO; ts_unread_
+ * key's LIFO sits on top (the funnel's contract). */
+static int fifo[32];
+static int fifo_n;			/* the queued count */
+static int fifo_head;			/* the pop index (a ring) */
+/* The pushback LIFO (ts_unread_key): on top of the FIFO - the
+ * ULTRIX/VMS pattern. */
 static int pushed[8];
 static int npush = 0;
-static char mapped[16];
-static int nmap = 0;
-static int mapat = 0;
 
 int	TS_COLS = 80;			/* The real values come from the */
 int	TS_LINES = 24;			/* opened window's geometry      */
@@ -170,10 +176,12 @@ static void paint (int w, char *s, int len, unsigned attr);
 static void the_block (int w, int row, int col);
 static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
-static void the_blit (void);
+static void the_blit (int sync);
 static void the_reveal (int skip);
 static void the_touch_rows (int y1, int y2);
-static int the_read (int block);
+static void fifo_push (int k);
+static void the_pump (int block);
+static void the_translate (UWORD code, ULONG qual, struct InputEvent *ie);
 
 /* #######################################################################
  * static void the_fatal (char *why)
@@ -1114,15 +1122,22 @@ static void the_touch_rows (int y1, int y2)
  *     The band accumulates across skipped blits, so the eventual
  *     copy covers everything touched since the last real one.
  * ####################################################################### */
-static void the_blit (void)
+static void the_blit (int sync)
 {
 	if (!term_ok || obm == NULL)
 	{
 		return;
 	}
-	if (!IsListEmpty (&the_window->UserPort->mp_MsgList))
+	if (fifo_n > 0)
 	{
-		return;			/* input pending: coalesce */
+		if (!sync)
+		{
+			return;		/* a burst in progress: coalesce */
+		}
+		WaitTOF ();		/* the beam-synced progress: at most
+					 * one blit per frame, the newest
+					 * state each time - the burst
+					 * shows smoothly, no tearing */
 	}
 	if (blit_y1 > blit_y2)
 	{
@@ -1244,12 +1259,13 @@ void ts_flush (void)
 						 * ts_update(EDIT) already
 						 * fired it */
 	draw_cursor ();
-	the_blit ();				/* the ONE physical update */
+	the_blit (0);				/* the ONE physical update
+						 * (coalesced in a burst) */
 }
 void ts_refresh (int w)
 {
 	draw_cursor ();
-	the_blit ();				/* an editing surface: the
+	the_blit (0);				/* an editing surface: the
 						 * echo shows at once */
 }
 /* #######################################################################
@@ -1293,27 +1309,71 @@ void ts_insert_line (int w)
  *     The mapped[] leftover serves multi-byte MapRawKey results
  *     one byte per read; the pushed[] LIFO serves ts_unread_key.
  * ####################################################################### */
-static int the_read (int block)
+/* #######################################################################
+ * static void fifo_push (int k)
+ * purpose:
+ *     Queue one translated key. A full ring drops the key (the
+ *     queue is 32 deep - far past any human burst; the drop is
+ *     the safe side: a too-long held key keeps repeating).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int k: the key.
+ * ####################################################################### */
+static void fifo_push (int k)
+{
+	if (fifo_n >= (int) (sizeof (fifo) / sizeof (fifo[0])))
+	{
+		return;
+	}
+	fifo[(fifo_head + fifo_n)
+		% (int) (sizeof (fifo) / sizeof (fifo[0]))] = k;
+	fifo_n++;
+}
+/* #######################################################################
+ * static void the_pump (int block)
+ * purpose:
+ *     Drain the IDCMP port into the key FIFO: key-ups replied and
+ *     discarded (noise - the coalescing check counts REAL keys
+ *     only), key-downs translated, REFRESHWINDOW repaired (the
+ *     blit of the current offscreen state - the re-exposure
+ *     answer). Waits for the port's signal when block and the
+ *     FIFO is empty.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int block: 1 = wait for the port when the FIFO is empty,
+ *     0 = poll.
+ * notes:
+ *     The pump stops at the FIFO's capacity; the port keeps the
+ *     rest and the next read re-pumps.
+ * ####################################################################### */
+static void the_pump (int block)
 {
 	struct IntuiMessage *im;
 	struct InputEvent ie;
-	static char buf[8];
-	WORD n;
 	ULONG qual;
 	UWORD code;
-	int k;
 
 	for (;;)
 	{
-		if (block)
-		{
-			Wait (1L << the_window->UserPort->mp_SigBit);
-		}
 		while ((im = (struct IntuiMessage *)
 			GetMsg (the_window->UserPort)) != NULL)
 		{
-			if (im->Class != IDCMP_RAWKEY ||
-			    (im->Code & IECODE_UP_PREFIX))
+			if (im->Class == IDCMP_REFRESHWINDOW)
+			{
+				/* The re-exposure repair: the window
+				 * carries no restore buffer (SIMPLE_
+				 * REFRESH) - the imagery comes from
+				 * the backing bitmap. */
+				ReplyMsg ((struct Message *) im);
+				blit_y1 = 0;
+				blit_y2 = the_window->Height - 1;
+				the_blit (0);
+				continue;
+			}
+			if (im->Class != IDCMP_RAWKEY
+				|| (im->Code & IECODE_UP_PREFIX))
 			{
 				ReplyMsg ((struct Message *) im);
 				continue;
@@ -1327,73 +1387,95 @@ static int the_read (int block)
 			ie.ie_Qualifier = qual;
 			ie.ie_EventAddress = *(APTR *) im->IAddress;
 			ReplyMsg ((struct Message *) im);
-
-			/* The documented-stable fixed keys first: */
-			k = 0;
-			switch (code)
+			the_translate (code, qual, &ie);
+			if (fifo_n >= (int) (sizeof (fifo)
+				/ sizeof (fifo[0])))
 			{
-			case 0x4C:			/* Cursor up */
-				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
-					? TS_KEY_SR : TS_KEY_UP;
-				break;
-			case 0x4D:			/* Cursor down */
-				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
-					? TS_KEY_SF : TS_KEY_DOWN;
-				break;
-			case 0x4F:			/* Cursor left */
-				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
-					? TS_KEY_SLEFT : TS_KEY_LEFT;
-				break;
-			case 0x4E:			/* Cursor right */
-				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
-					? TS_KEY_SRIGHT : TS_KEY_RIGHT;
-				break;
-			case 0x41:			/* Backspace */
-				k = TS_KEY_BACKSPACE;
-				break;
-			case 0x44:			/* Return */
-			case 0x43:			/* Enter (numeric) */
-				k = TS_KEY_ENTER;
-				break;
-			case 0x45:			/* Escape */
-				k = ESC;
-				break;
-			case 0x46:			/* Del / Remove */
-				k = TS_KEY_DC;
-				break;
-			case 0x42:			/* Tab */
-				k = '\t';
-				break;
-			case 0x59:			/* Help */
-				k = TS_KEY_HELP;
-				break;
+				return;		/* the queue is full: the
+						 * port keeps the rest */
 			}
-			if (k != 0)
-			{
-				return (k);
-			}
-
-			/* Everything else through the keymap: */
-			n = MapRawKey (&ie, buf, (WORD) sizeof (buf), NULL);
-			if (n > 0)
-			{
-				if (n > (int) sizeof (mapped))
-				{
-					n = (int) sizeof (mapped);
-				}
-				memcpy (mapped, buf, (size_t) n);
-				nmap = n;
-				mapat = 1;
-				return ((int) (unsigned char) mapped[0]);
-			}
-			/* n <= 0: an unmappable key (a qualifier
-			 * combo with no string) - try the next */
 		}
-		if (!block)
+		if (fifo_n > 0 || !block)
 		{
-			return (-1);
+			return;
 		}
+		Wait (1L << the_window->UserPort->mp_SigBit);
 	}
+}
+/* #######################################################################
+ * static void the_translate (UWORD code, ULONG qual, struct InputEvent *ie)
+ * purpose:
+ *     One raw key event to key(s) in the FIFO: the documented-
+ *     stable fixed codes first (cursor, backspace, return, escape,
+ *     delete, tab, help - shift+cursor maps to the TS_KEY_SR/SF/
+ *     SLEFT/SRIGHT set, which the Amiga CAN deliver), everything
+ *     else through MapRawKey (a dead-key or Alt combo can map to
+ *     several bytes: all of them queue).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     UWORD code: the raw key code.
+ *     ULONG qual: the qualifier bits.
+ *     struct InputEvent *ie: the event for MapRawKey.
+ * ####################################################################### */
+static void the_translate (UWORD code, ULONG qual, struct InputEvent *ie)
+{
+	static char buf[8];
+	WORD n;
+	int k;
+	int i;
+
+	k = 0;
+	switch (code)
+	{
+	case 0x4C:				/* Cursor up */
+		k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+			? TS_KEY_SR : TS_KEY_UP;
+		break;
+	case 0x4D:				/* Cursor down */
+		k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+			? TS_KEY_SF : TS_KEY_DOWN;
+		break;
+	case 0x4F:				/* Cursor left */
+		k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+			? TS_KEY_SLEFT : TS_KEY_LEFT;
+		break;
+	case 0x4E:				/* Cursor right */
+		k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+			? TS_KEY_SRIGHT : TS_KEY_RIGHT;
+		break;
+	case 0x41:				/* Backspace */
+		k = TS_KEY_BACKSPACE;
+		break;
+	case 0x44:				/* Return */
+	case 0x43:				/* Enter (numeric) */
+		k = TS_KEY_ENTER;
+		break;
+	case 0x45:				/* Escape */
+		k = ESC;
+		break;
+	case 0x46:				/* Del / Remove */
+		k = TS_KEY_DC;
+		break;
+	case 0x42:				/* Tab */
+		k = '\t';
+		break;
+	case 0x59:				/* Help */
+		k = TS_KEY_HELP;
+		break;
+	}
+	if (k != 0)
+	{
+		fifo_push (k);
+		return;
+	}
+	n = MapRawKey (ie, buf, (WORD) sizeof (buf), NULL);
+	for (i = 0; i < n; i++)
+	{
+		fifo_push ((int) (unsigned char) buf[i]);
+	}
+	/* n <= 0: an unmappable key (a qualifier combo with no
+	 * string) - nothing queues */
 }
 /* #######################################################################
  * int ts_read_key (int w) / ts_peek_key (void) / ts_unread_key (int k)
@@ -1412,21 +1494,33 @@ static int the_read (int block)
  * ####################################################################### */
 int ts_read_key (int w)
 {
+	int	k;
+
 	if (!term_ok)
 	{
 		return (-1);
 	}
-	the_blit ();			/* wgetch's refresh: the screen
-					 * is current before blocking */
 	if (npush > 0)
 	{
-		return (pushed[--npush]);
+		return (pushed[--npush]);	/* the state didn't change */
 	}
-	if (mapat < nmap)
+	the_pump (1);
+	if (fifo_n == 0)
 	{
-		return ((int) (unsigned char) mapped[mapat++]);
+		return (-1);
 	}
-	return (the_read (1));
+	k = fifo[fifo_head];
+	fifo_head = (fifo_head + 1)
+		% (int) (sizeof (fifo) / sizeof (fifo[0]));
+	fifo_n--;
+	the_blit (1);			/* the catch-up AT the serve: the
+					 * queue reflects the true
+					 * remainder - beam-synced when a
+					 * backlog continues (the burst
+					 * shows per-frame progress), the
+					 * queue-empty read fires with the
+					 * final state */
+	return (k);
 }
 int ts_peek_key (void)
 {
@@ -1440,11 +1534,17 @@ int ts_peek_key (void)
 	{
 		return (pushed[npush - 1]);
 	}
-	if (mapat < nmap)
+	the_pump (0);			/* the poll fills the FIFO */
+	if (fifo_n == 0)
 	{
-		return ((int) (unsigned char) mapped[mapat]);
+		return (-1);
 	}
-	k = the_read (0);
+	/* The peek CONSUMES (the io_vms/curses contract: macro_drain's
+	 * drain loop requires it; key_scan re-pushes what it keeps). */
+	k = fifo[fifo_head];
+	fifo_head = (fifo_head + 1)
+		% (int) (sizeof (fifo) / sizeof (fifo[0]));
+	fifo_n--;
 	return (k);
 }
 void ts_unread_key (int k)
@@ -1488,7 +1588,7 @@ void ts_cursor_visible (int on)
 						 * flush ran while the flag
 						 * was still clear, exactly
 						 * the curses timing) */
-		the_blit ();			/* and out - the cycle's
+		the_blit (0);			/* and out - the cycle's
 						 * physical update */
 	}
 	else
