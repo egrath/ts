@@ -32,12 +32,21 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <string.h>
-#include <sys/types.h>
-#include <sys/stat.h>
 #include <ctype.h>
 #include <signal.h>
+#ifdef AMIGA
+/* The native file/existence surface: the vclib carries no unistd.h
+ * or sys/ headers - Lock/Examine/UnLock replace stat(), Delay()
+ * replaces sleep() (DOSBase lives in io_amiga.c). */
+#include <dos/dos.h>
+#include <inline/dos_protos.h>
+extern struct DosLibrary *DOSBase;	/* the vbcc startup defines it */
+#else
+#include <unistd.h>
+#include <sys/types.h>
+#include <sys/stat.h>
+#endif
 
 #include <signal.h>
 
@@ -372,6 +381,10 @@ extern int save (char *s_name, char *s_type);
 extern int load (char *l_name);
 extern long text_file_len (char *l_name);	/* VMS: the text-mode
 						 * stream length */
+#ifdef AMIGA
+extern long ts_file_size (const char *name);	/* Lock/Examine/UnLock:
+						 * -1 when absent */
+#endif
 extern void set_file_mode (void);
 extern void do_shell (void);
 

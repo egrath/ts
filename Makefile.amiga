@@ -1,0 +1,93 @@
+# The AmigaOS cross build (vbcc + the NDK on the UNIX host).
+#
+#   make -f Makefile.amiga          -> build.amiga/ts (a hunk executable)
+#   make -f Makefile.amiga probe   -> build.amiga/amigaprobe (the instrument)
+#   make -f Makefile.amiga clean
+#
+# Requires: vbcc with the m68k-amigaos target and the NDK 3.9
+# includes at ~/opt/vbcc (see ~/opt/vbcc/env.txt). AmigaOS 2.0+
+# (V36): every call in io_amiga.c is V36 or older.
+#
+# STACK: launch with a comfortable stack ("stack 16000" in the
+# Shell before running ts, or from a script that sets it) - the
+# editor's 2K I/O buffers exceed the 2.0 Shell default.
+
+VBCC	= $(HOME)/opt/vbcc
+VC	= $(VBCC)/bin/vc
+NDKINC	= $(VBCC)/NDK_3.9/Include/include_h
+NDKLIB	= $(VBCC)/NDK_3.9/Include/linker_libs
+CFLAGS	= +aos68k -I$(NDKINC) -O1 -DAMIGA
+SRCDIR	= src
+BUILDDIR = build.amiga
+
+OBJS = $(BUILDDIR)/command.o $(BUILDDIR)/data.o $(BUILDDIR)/display.o \
+	$(BUILDDIR)/edit.o $(BUILDDIR)/ts.o $(BUILDDIR)/help.o \
+	$(BUILDDIR)/macro.o $(BUILDDIR)/search.o $(BUILDDIR)/blocks.o \
+	$(BUILDDIR)/files.o $(BUILDDIR)/io_amiga.o
+
+################# Do not modify below this line #####################
+
+all : $(BUILDDIR)/ts
+
+probe : $(BUILDDIR)/amigaprobe
+
+$(BUILDDIR)/ts : $(OBJS)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -o $@ $(OBJS)
+
+$(BUILDDIR)/amigaprobe : $(BUILDDIR)/amigaprobe.o
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -o $@ $<
+
+$(BUILDDIR)/amigaprobe.o : tests/amigaprobe.c
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c tests/amigaprobe.c -o $@
+
+clean :
+	rm -f $(OBJS) $(BUILDDIR)/ts $(BUILDDIR)/amigaprobe.o \
+		$(BUILDDIR)/amigaprobe
+
+# The objects depend only on sources and headers (the house rule -
+# no build-directory prerequisites).
+
+$(BUILDDIR)/command.o : $(SRCDIR)/command.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/command.c -o $@
+
+$(BUILDDIR)/data.o : $(SRCDIR)/data.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/data.c -o $@
+
+$(BUILDDIR)/display.o : $(SRCDIR)/display.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/display.c -o $@
+
+$(BUILDDIR)/edit.o : $(SRCDIR)/edit.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/edit.c -o $@
+
+$(BUILDDIR)/ts.o : $(SRCDIR)/ts.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/ts.c -o $@
+
+$(BUILDDIR)/help.o : $(SRCDIR)/help.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/help.c -o $@
+
+$(BUILDDIR)/macro.o : $(SRCDIR)/macro.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/macro.c -o $@
+
+$(BUILDDIR)/search.o : $(SRCDIR)/search.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/search.c -o $@
+
+$(BUILDDIR)/blocks.o : $(SRCDIR)/blocks.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/blocks.c -o $@
+
+$(BUILDDIR)/files.o : $(SRCDIR)/files.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/files.c -o $@
+
+$(BUILDDIR)/io_amiga.o : $(SRCDIR)/io_amiga.c $(SRCDIR)/ts.h
+	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c -DAMIGA $(SRCDIR)/io_amiga.c -o $@

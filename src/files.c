@@ -165,6 +165,45 @@ int name (void)
 	}
 }
 /* #######################################################################
+ * long ts_file_size (const char *name)
+ * purpose:
+ *     The Amiga file probe: the size in bytes, or -1 when the file
+ *     does not exist (or cannot be examined). Replaces the stat()
+ *     call on the platforms that have it - the vclib carries no
+ *     unistd.h or sys/ headers.
+ * returns:
+ *     The file's byte size, or -1.
+ * parameters:
+ *     const char *name: the file to examine.
+ * notes:
+ *     The Amiga-native idiom: Lock() is the existence test (a
+ *     failed lock means the name resolves to nothing), Examine()
+ *     fills the FileInfoBlock, UnLock() releases. The block is a
+ *     local: the routine runs from the main input loop only.
+ * ####################################################################### */
+#ifdef AMIGA
+long ts_file_size (const char *name)
+{
+	BPTR			lock;
+	long			size;
+	static struct FileInfoBlock fib;	/* longword-aligned */
+
+	lock = Lock ((STRPTR) name, ACCESS_READ);
+	if (lock == (BPTR) 0)
+	{
+		return (-1);
+	}
+	if (Examine (lock, &fib) == DOSFALSE)
+	{
+		UnLock (lock);
+		return (-1);
+	}
+	size = (long) fib.fib_Size;
+	UnLock (lock);
+	return (size);
+}
+#endif
+/* #######################################################################
  * static char overwrite_query (void)
  * purpose:
  *     Ask whether an existing file may be overwritten (the whole-text
@@ -222,7 +261,9 @@ int save_fname (void)
 {
 	int ioresult;
 	char *old_beg, *old_end;
+#ifndef AMIGA
 	struct stat filestat;
+#endif
 
 	if (strlen (txtname) == 0)		/* Have filename? */
 	{
@@ -234,7 +275,11 @@ int save_fname (void)
 
 	/* A user-entered name must not clobber an existing file
 	 * without asking: */
+#ifdef AMIGA
+	if (name_typed && ts_file_size (txtname) >= 0)
+#else
 	if (name_typed && stat (txtname, &filestat) != -1)
+#endif
 	{
 		if (overwrite_query () != 'Y')
 		{

@@ -36,7 +36,7 @@ OBJS = ${BUILDDIR}/command.o ${BUILDDIR}/data.o ${BUILDDIR}/display.o \
 # EFLAGS and LFLAGS are the override points for other targets,
 # e.g. make LFLAGS="-lpdcurses" for a DOS/Windows PDCurses port.
 
-.PHONY : ts clean install gcccheck vmscheck
+.PHONY : ts clean install gcccheck vmscheck amigacheck
 
 ts	: ${TARGET}
 
@@ -98,6 +98,24 @@ vmscheck :
 	cc -c -O2 -std=c89 -Wall -Werror -Wno-dollar-in-identifier-extension -Wno-strict-prototypes -Wno-deprecated-non-prototype -Itests/vms-stubs tests/vms-flow.c -o /dev/null
 	@rm -rf build/vmscheck
 	@echo "vmscheck: io_vms.c (cc, gcc-16) + core -DVMS + vmsprobe compile clean, link clean, flow test passed"
+
+# amigacheck: the Amiga backend + the -DAMIGA core + the probe,
+# compiled AND LINKED against the real vbcc/NDK on this machine
+# (a compile-only gate cannot see a missing definition - the
+# vmscheck lesson). The result is a real AmigaOS hunk binary,
+# discarded afterwards.
+amigacheck :
+	@rm -rf build/amigacheck
+	@mkdir -p build/amigacheck
+	VBCC=$(HOME)/opt/vbcc PATH=$(HOME)/opt/vbcc/bin:$$PATH $(HOME)/opt/vbcc/bin/vc +aos68k -I$(HOME)/opt/vbcc/NDK_3.9/Include/include_h -c -DAMIGA ${SRCDIR}/io_amiga.c -o build/amigacheck/io_amiga.o || exit 1
+	for f in command data display edit ts help macro search blocks files; do \
+		VBCC=$(HOME)/opt/vbcc PATH=$(HOME)/opt/vbcc/bin:$$PATH $(HOME)/opt/vbcc/bin/vc +aos68k -I$(HOME)/opt/vbcc/NDK_3.9/Include/include_h -c -DAMIGA ${SRCDIR}/$$f.c -o build/amigacheck/$$f.o || exit 1; \
+	done
+	VBCC=$(HOME)/opt/vbcc PATH=$(HOME)/opt/vbcc/bin:$$PATH $(HOME)/opt/vbcc/bin/vc +aos68k -o build/amigacheck/ts build/amigacheck/*.o || exit 1
+	VBCC=$(HOME)/opt/vbcc PATH=$(HOME)/opt/vbcc/bin:$$PATH $(HOME)/opt/vbcc/bin/vc +aos68k -I$(HOME)/opt/vbcc/NDK_3.9/Include/include_h -c tests/amigaprobe.c -o build/amigacheck/amigaprobe.o || exit 1
+	VBCC=$(HOME)/opt/vbcc PATH=$(HOME)/opt/vbcc/bin:$$PATH $(HOME)/opt/vbcc/bin/vc +aos68k -o build/amigacheck/amigaprobe build/amigacheck/amigaprobe.o || exit 1
+	@rm -rf build/amigacheck
+	@echo "amigacheck: io_amiga.c + core -DAMIGA + probe compile clean, link clean (a real hunk binary)"
 
 
 ${TARGET}	: ${OBJS}

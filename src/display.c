@@ -551,7 +551,11 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 			if (scresult >= inlen)
 			{
 				ts_beep ();		/* Buffer overflow error */
+#ifdef AMIGA
+				Delay (50);	/* dos.library: 50 ticks = 1s */
+#else
 				sleep (1);  	/* For slow terminals */
+#endif
 				break;
 			}
 			keyin = (wait_key () & 0x1F);		/* Xlate to ctl-code */
@@ -565,7 +569,11 @@ int prompt_st (char *st1, char *st2, char *inputst, int inlen)
 			if (scresult >= inlen)
 			{
 				ts_beep ();
+#ifdef AMIGA
+				Delay (50);	/* dos.library: 50 ticks = 1s */
+#else
 				sleep (1);
+#endif
 				break;
 			}
 			if (keyin == 0)	/* Not compatible with */

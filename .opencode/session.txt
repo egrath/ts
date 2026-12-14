@@ -2709,3 +2709,44 @@ failing cell's condition in the summary). VERIFIED: four gates +
 smoke 8/8 + vmscheck + the byte-diff vs the pre-round binary
 BYTE-IDENTICAL. Saves confirmed working on the VAX (full rebuild -
 the earlier "still does not work" was the stale binary).
+
+== 2026-12-14 - the Amiga backend, round one ==
+
+The maintainer's work order (io_amiga.c for AmigaOS 2.0+ on its own
+Intuition screen) after the research round chose Option B: the
+RastPort + V36 soft styles, not the console device (the console has
+no SGR renditions). THE ARCHITECTURE: the io_vms.c shape on one
+custom screen + one borderless BACKDROP window - the five ts_win
+windows are CELL REGIONS of the single RastPort (the prompt overlaps
+the edit row 0; no overlay machinery - the core's repaints reveal
+it, exactly the curses timing); paint() = put_text semantics
+(newline split, width clip); attrs = SetSoftStyle (FSF_BOLD =
+the overprint, FSF_UNDERLINED) + pen-swap reverse; clrtoeol/erase =
+pen-0 RectFill (ClearEOL's pen semantics stay a probe item); the
+cursor = a COMPLEMENT cell at flush; input = IDCMP_RAWKEY +
+MapRawKey, fixed codes 0x4C-0x4F/0x41/0x44/0x43/0x45/0x46/0x42/0x59,
+shift+cursor -> TS_KEY_SR/SF/SLEFT/SRIGHT (the Amiga CAN deliver
+them), the MapRawKey leftover + the pushback LIFO; DisplayBeep;
+ts_term_recover = full re-init for do_shell. TOOLCHAIN LESSONS (the
+gate caught all three): (1) proto/ + amiga.lib does NOT link under
+vlink (SAS/C-era R_PC relocations) - THE INLINE HEADERS
+(inline/*_protos.h) compile the calls in, no library; (2) the NDK
+3.9 inline gaps: <exec/avl.h> before exec_protos.h,
+<intuition/classusr.h> before intuition_protos.h; (3) SysBase AND
+DOSBase belong to startup.o - define either and the link fails with
+a duplicate; closing DOSBase would pull the C library's base. CORE
+GUARDS (the quintet - AMIGA joined): ts.h's AMIGA branch (dos/dos.h
++ inline/dos_protos.h, no unistd/sys in the vclib), ts_file_size()
+(Lock/Examine/UnLock) at the three stat sites, Delay(50) for the
+two sleep sites, the signal block skipped (SIGBREAKF_CTRL-C poll =
+the noted follow-up), ts_abort -> "T:" + counter names, the timed
+help in the existing #else, do_shell via the vclib system(). vbcc
+quirks: no unnamed formals, no (void)-cast statements (warning
+153), but no unused-parameter warnings either. THE GATE:
+make amigacheck compiles + LINKS a real hunk binary (backend +
+-DAMIGA core + probe). VERIFIED: amigacheck + Makefile.amiga both
+zero-warning, build.amiga/ts + amigaprobe = "AmigaOS loadseg()ble
+executables", the four other gates + smoke 8/8 clean (ts.h's
+include restructure transparent everywhere). NEXT: the probe under
+FS-UAE (Kickstart 2.04) or the hardware - the geometry/styles/
+key-sweep run; the checklist lives in io_amiga.c's header.

@@ -224,11 +224,13 @@ static int do_alloc (long allocsize)
  * ###################################################################### */
 void edit_init (char *v_name)
 {
-	struct stat filestat;
+#ifndef AMIGA
+	struct stat filestat;		/* the Amiga uses ts_file_size() */
+#endif
 	int loaded = 0;			/* The file was opened and read */
 	int j;				/* load()'s return */
-#ifdef VMS
-	long allocsize;			/* The counted text-mode stream */
+#if defined(VMS) || defined(AMIGA)
+	long allocsize;			/* the platform's size probe */
 #endif
 
 	mod = FALSE;
@@ -259,7 +261,15 @@ void edit_init (char *v_name)
 			strcpy (txtname, v_name);
 
 			/* File present? */
+#ifdef AMIGA
+			/* The native probe: Lock/Examine/UnLock (the
+			 * vclib has no stat). -1 means absent, like
+			 * stat()'s -1. */
+			allocsize = ts_file_size (txtname);
+			if (allocsize >= 0)
+#else
 			if (stat (txtname, &filestat) != -1)
+#endif
 			{
 				/* Yes. Have enough memory for file? On VMS
 				 * the physical size says nothing about the
@@ -274,6 +284,8 @@ void edit_init (char *v_name)
 				{
 					allocsize = 0;	/* Vanished: load as new */
 				}
+#endif
+#if defined(VMS) || defined(AMIGA)
 				if (do_alloc (allocsize))
 #else
 				if (do_alloc (filestat.st_size))
@@ -457,7 +469,12 @@ int main (int argc, char *argv[])
 	 * SIGTERM/SIGSEGV/SIGILL are feature-guarded: they exist on
 	 * every UNIX and DOS compiler, but DEC C's signal.h on VMS
 	 * may carry a smaller set (the same pattern as the KEY_RESIZE
-	 * capability check). */
+	 * capability check). AMIGA skips the whole block: AmigaOS has
+	 * no signal delivery (the vclib's signal.h is a compile-only
+	 * stub) - the crash-save handler cannot exist there; the
+	 * SIGBREAKF_CTRL-C poll in the main loop is the noted
+	 * Amiga-native follow-up. */
+#ifndef AMIGA
 	signal (SIGINT,  ts_abort);
 #ifdef UNIX
 	signal (SIGHUP,  ts_abort);
@@ -474,6 +491,7 @@ int main (int argc, char *argv[])
 #ifdef SIGILL
 	signal (SIGILL,  ts_abort);
 #endif
+#endif /* not AMIGA - no signal delivery on AmigaOS */
 
 	bufptr = NULL;			/* do_alloc() frees the old buffer first */
 					/* (free (NULL) is legal - a no-op)     */
@@ -556,27 +574,41 @@ void ts_abort (int sig)
 				 * names carry no separator before
 				 * the file itself. */
 #endif
+#ifdef AMIGA
+	homeptr = "T:";		/* The Amiga temp assign: the colon is
+				 * the separator, no slash follows. */
+#endif
 
 	/* Build a unique filename that is not in use (replaces tempnam()) */
 	for (n = 0; n < 1000; n++)
 	{
 		if (n == 0)
 		{
+#ifdef AMIGA
+			/* No getpid() on AmigaOS: the probe loop's own
+			 * counter provides the uniqueness. */
+			sprintf (savname, "%sTSsaved.%d", homeptr, 1);
+#else
 #ifdef VMS
 			sprintf (savname, "%sTSsaved.%ld", homeptr,
 				(long) getpid ());
 #else
 			sprintf (savname, "%s/TSsaved.%ld", homeptr, (long) getpid ());
 #endif
+#endif
 		}
 		else
 		{
+#ifdef AMIGA
+			sprintf (savname, "%sTSsaved.%d", homeptr, n + 1);
+#else
 #ifdef VMS
 			sprintf (savname, "%sTSsaved.%ld_%d", homeptr,
 				(long) getpid (), n);
 #else
 			sprintf (savname, "%s/TSsaved.%ld.%d", homeptr,
 				(long) getpid (), n);
+#endif
 #endif
 		}
 		if ((probe = fopen (savname, "rb")) == (FILE *) NULL)

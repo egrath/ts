@@ -1,0 +1,990 @@
+/* #######################################################################
+ * io_amiga.c - TextStar I/O backend: AmigaOS 2.0+ (V36) Intuition.
+ * purpose:
+ *     The Amiga sibling of io_curses.c / io_vms.c: the whole ts_
+ *     surface from ts.h, rendered on ONE custom Intuition screen.
+ *     The five ts_win windows are cell regions of one borderless
+ *     window's RastPort (the curses model - the prompt overlaps
+ *     the edit display's first row and the core's repaints reveal
+ *     it, no overlay machinery needed); attributes ride the V36
+ *     SOFT STYLES (SetSoftStyle: FSF_BOLD = the classic overprint,
+ *     FSF_UNDERLINED = under the baseline; reverse = a pen swap);
+ *     input is the documented IDCMP_RAWKEY + MapRawKey() pair, the
+ *     fixed raw codes above 0x40 map straight to TS_KEY_*.
+ * notes:
+ *     Every call used is V36 or older (the autodoc survey):
+ *     OpenScreen/NewScreen (1.x), OpenWindow/NewWindow, OpenFont/
+ *     SetFont, Move/Text/RectFill/ClearEOL, SetAPen/SetBPen/
+ *     SetDrMd, SetSoftStyle/AskSoftStyle, DisplayBeep, WaitPort/
+ *     GetMsg/ReplyMsg, MapRawKey (keymap.library V36).
+ *     The unused parameters of the no-op hooks stay unnamed-cast
+ *     free: vbcc (the only compiler of this file) does not warn
+ *     about them, and the (void)-cast statements themselves trip
+ *     its warning 153.
+ *     The library bases are the NDK's global-base convention; the
+ *     protos reference them as externs, amiga.lib resolves through
+ *     them. DOSBase is NON-static on purpose: the CORE's
+ *     Delay()-for-sleep() calls (ts.h's AMIGA include branch)
+ *     need the same base.
+ *     The stack: the editor's locals (the 2K I/O buffers) want a
+ *     stack well over the 2.0 Shell default - launch with the
+ *     "stack" command or from a script that sets it (16K is
+ *     comfortable).
+ *     THE BUILD (cross, on the UNIX host - vbcc + the NDK):
+ *         make -f Makefile.amiga
+ *     THE VERIFY CHECKLIST (the probe first: tests/amigaprobe.c):
+ *     - Ctrl+letter maps through MapRawKey to 0x01-0x1A (the
+ *       WordStar control set) - the probe's key sweep prints
+ *       every raw code + mapping
+ *     - the soft styles render on the target's topaz (bold =
+ *       the overprint, underline under the baseline)
+ *     - the pen-swap reverse reads on the monochrome screen
+ *     - the complement-cell cursor visibility
+ *     - PAL (640x256 = 80x32) vs NTSC (640x200 = 80x25) geometry
+ *     - DisplayBeep as the bell
+ *     - the do_shell round trip (system() via the vclib, the
+ *       screen re-open through ts_term_recover)
+ *     - the stack size under a big file
+ * ####################################################################### */
+
+#include "ts.h"
+
+#ifdef AMIGA
+
+#include <exec/types.h>
+#include <exec/ports.h>
+#include <dos/dos.h>
+#include <intuition/intuition.h>
+#include <intuition/screens.h>
+#include <graphics/gfx.h>
+#include <graphics/rastport.h>
+#include <graphics/text.h>
+#include <devices/inputevent.h>
+#include <devices/keymap.h>
+#include <exec/avl.h>			/* NDK 3.9 gap: the inline exec
+					 * header's AVL section needs it */
+#include <inline/exec_protos.h>
+#include <inline/dos_protos.h>
+#include <intuition/classusr.h>		/* NDK 3.9 gap: Msg for the inline
+					 * intuition header's gadget-method part */
+#include <inline/intuition_protos.h>
+#include <inline/graphics_protos.h>
+#include <inline/keymap_protos.h>
+
+/* The library bases (the NDK's global-base convention - see the
+ * file header): the proto headers declare them as externs with
+ * these exact types; these are the DEFINITIONS - EXCEPT DOSBase:
+ * the vbcc startup.o already defines (and opens) it for the C
+ * library, so this file only USES it - never opens, never closes. */
+struct IntuitionBase *IntuitionBase;
+struct GfxBase *GfxBase;
+struct Library *KeymapBase;
+extern struct ExecBase *SysBase;	/* the vbcc startup defines it */
+
+static struct Screen *the_screen;
+static struct Window *the_window;
+static struct RastPort *rp;			/* the_window->RPort */
+static struct TextFont *the_font;		/* topaz 8, a ROM font */
+static struct TextAttr topaz = { "topaz.font", 8, FS_NORMAL, FPF_ROMFONT };
+
+/* The five windows as cell regions of the one window. rorg[] is a
+ * window's first row; the tracked cursor (wrow/wcol) and the attr
+ * state are per-window exactly as in the other backends. */
+static int rorg[TS_WIN_COUNT];
+static int wrow[TS_WIN_COUNT];
+static int wcol[TS_WIN_COUNT];
+static unsigned wattr[TS_WIN_COUNT];
+static unsigned long softmask;		/* the style bits this font allows */
+static int curvis = 1;			/* the cursor visibility flag */
+static int term_ok = 0;			/* the init succeeded */
+
+/* The input buffers: the pushback LIFO (the ULTRIX/VMS pattern)
+ * and the MapRawKey leftover (a dead-key or Alt combo can map to
+ * several bytes; the reads serve one at a time). */
+static int pushed[8];
+static int npush = 0;
+static char mapped[16];
+static int nmap = 0;
+static int mapat = 0;
+
+int	TS_COLS = 80;			/* The real values come from the */
+int	TS_LINES = 24;			/* opened window's geometry      */
+
+static void the_fatal (char *why);
+static void the_geometry (void);
+static void the_style (unsigned attr);
+static void paint (int w, char *s, int len, unsigned attr);
+static void draw_cursor (void);
+static int the_read (int block);
+
+/* #######################################################################
+ * static void the_fatal (char *why)
+ * purpose:
+ *     The backend's dead end: give the terminal back (best
+ *     effort), report on the launching console, exit.
+ * returns:
+ *     Never.
+ * parameters:
+ *     char *why: the failure, for the console message.
+ * ####################################################################### */
+static void the_fatal (char *why)
+{
+	ts_term_done ();
+	Printf ("TextStar: cannot set up the display (%s)\n",
+		(LONG) why);
+	exit (5);
+}
+/* #######################################################################
+ * static void the_geometry (void)
+ * purpose:
+ *     Derive the editor's geometry from the opened window and its
+ *     font, and lay the five window regions onto the cells. The
+ *     status line owns row 0, the ruler row 1, the edit window
+ *     rows 2..2+editlines-1; the prompt overlaps the edit's first
+ *     row (the curses geometry).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+static void the_geometry (void)
+{
+	TS_COLS = the_window->Width / the_font->tf_XSize;
+	TS_LINES = the_window->Height / the_font->tf_YSize;
+	editlines = TS_LINES - helplines - 2;	/* status line + ruler */
+
+	rorg[TS_WIN_STATUS] = 0;
+	rorg[TS_WIN_RULER] = 1;
+	rorg[TS_WIN_EDIT] = 2;
+	rorg[TS_WIN_PROMPT] = 2;	/* overlaps the edit row 0 */
+	wrow[TS_WIN_STATUS] = 0;
+	wrow[TS_WIN_RULER] = 0;
+	wrow[TS_WIN_EDIT] = 0;
+	wrow[TS_WIN_PROMPT] = 0;
+	wcol[TS_WIN_STATUS] = 0;
+	wcol[TS_WIN_RULER] = 0;
+	wcol[TS_WIN_EDIT] = 0;
+	wcol[TS_WIN_PROMPT] = 0;
+	wattr[TS_WIN_STATUS] = TS_ATTR_NORMAL;
+	wattr[TS_WIN_RULER] = TS_ATTR_NORMAL;
+	wattr[TS_WIN_EDIT] = TS_ATTR_NORMAL;
+	wattr[TS_WIN_PROMPT] = TS_ATTR_NORMAL;
+}
+/* #######################################################################
+ * static void the_style (unsigned attr)
+ * purpose:
+ *     Make the RastPort render the TS_ATTR_* bits: BOLD and
+ *     UNDERLINE through the V36 soft styles (the system renders
+ *     them algorithmically - FSF_BOLD is the classic one-pixel
+ *     overprint), REVERSE through a pen swap.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     unsigned attr: the TS_ATTR_* bits.
+ * notes:
+ *     The soft-style enable mask comes from AskSoftStyle() once
+ *     (it only changes with the font); the redundant-call check
+ *     keeps the per-cell writes cheap.
+ * ####################################################################### */
+static unsigned long cur_style = 0xFFFFFFFF;
+static unsigned cur_ink = 0xFFFFFFFF;
+
+static void the_style (unsigned attr)
+{
+	unsigned long	st;
+	unsigned	ink;
+
+	st = 0;
+	if (attr & TS_ATTR_BOLD)
+	{
+		st |= FSF_BOLD;
+	}
+	if (attr & TS_ATTR_UL)
+	{
+		st |= FSF_UNDERLINED;
+	}
+	if (st != cur_style)
+	{
+		SetSoftStyle (rp, st, softmask);
+		cur_style = st;
+	}
+	ink = (attr & TS_ATTR_REV) ? 0 : 1;
+	if (ink != cur_ink)
+	{
+		if (attr & TS_ATTR_REV)
+		{
+			SetAPen (rp, 0);
+			SetBPen (rp, 1);
+		}
+		else
+		{
+			SetAPen (rp, 1);
+			SetBPen (rp, 0);
+		}
+		SetDrMd (rp, JAM2);
+		cur_ink = ink;
+	}
+}
+/* #######################################################################
+ * static void paint (int w, char *s, int len, unsigned attr)
+ * purpose:
+ *     Draw a run of cells: split at newline bytes exactly as
+ *     curses' waddstr does (the '\n' advances the row), clip at
+ *     the width, and draw each segment with one Text() call at
+ *     the tracked cell coordinates.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     char *s: the bytes.
+ *     int len: how many.
+ *     unsigned attr: the TS_ATTR_* bits for THIS run.
+ * notes:
+ *     Text() places the BASELINE at the y coordinate; the cell's
+ *     baseline comes from the font's tf_Baseline. Drawing is
+ *     immediate on the SMART_REFRESH window - the ts_update/
+ *     ts_flush pair has nothing to batch (the cursor is the only
+ *     deferred part, drawn at flush).
+ * ####################################################################### */
+static void paint (int w, char *s, int len, unsigned attr)
+{
+	int	run;
+	int	seg;
+	long	x;
+	long	y;
+
+	if (!term_ok)
+	{
+		return;
+	}
+	while (len > 0)
+	{
+		run = 0;
+		while (run < len && s[run] != '\n')
+		{
+			run++;
+		}
+		seg = run;
+		if (seg > TS_COLS - wcol[w])
+		{
+			seg = TS_COLS - wcol[w];	/* clip at the edge */
+		}
+		if (seg > 0)
+		{
+			the_style (attr);
+			x = (long) (wcol[w] * the_font->tf_XSize);
+			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
+				+ the_font->tf_Baseline);
+			Move (rp, x, y);
+			Text (rp, s, (long) seg);
+			wcol[w] += seg;
+		}
+		s += run;
+		len -= run;
+		if (len > 0)				/* s[0] == '\n' */
+		{
+			wrow[w]++;			/* waddstr's row advance */
+			wcol[w] = 0;
+			s++;
+			len--;
+		}
+	}
+}
+/* #######################################################################
+ * static void draw_cursor (void)
+ * purpose:
+ *     The editor's cursor: a COMPLEMENT-mode block over the cell
+ *     at the edit window's tracked position - the classic Amiga
+ *     text cursor, the character under it shows reversed.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     No undraw bookkeeping: the next JAM2 paint overwrites the
+ *     cell, so one complement draw per flush is exact.
+ * ####################################################################### */
+static void draw_cursor (void)
+{
+	long	x;
+	long	y;
+
+	if (!term_ok || !curvis)
+	{
+		return;
+	}
+	x = (long) (wcol[TS_WIN_EDIT] * the_font->tf_XSize);
+	y = (long) ((rorg[TS_WIN_EDIT] + wrow[TS_WIN_EDIT])
+		* the_font->tf_YSize);
+	SetDrMd (rp, COMPLEMENT);
+	RectFill (rp, x, y,
+		x + the_font->tf_XSize - 1,
+		y + the_font->tf_YSize - 1);
+	SetDrMd (rp, JAM2);
+}
+/* #######################################################################
+ * void ts_term_init (void)
+ * purpose:
+ *     Bring the display up: the libraries, the custom screen
+ *     (monochrome, topaz 8 - a ROM font - SCREENQUIET so nothing
+ *     else paints into it), the borderless BACKDROP window, the
+ *     font, the soft-style mask, and the editor geometry.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     PAL first (640x256 = 80x32 cells), NTSC (640x200 = 80x25)
+ *     as the fallback. A BACKDROP window covers the screen title
+ *     area - ShowTitle(FALSE) keeps the geometry exact. Re-runnable
+ *     (ts_term_recover re-enters here after a shell-out): every
+ *     object is guarded.
+ * ####################################################################### */
+void ts_term_init (void)
+{
+	static struct NewScreen ns;
+	static struct NewWindow nw;
+
+	IntuitionBase = (struct IntuitionBase *)
+		OpenLibrary ((STRPTR) "intuition.library", 36L);
+	if (IntuitionBase == NULL)
+	{
+		the_fatal ("intuition.library v36");
+	}
+	GfxBase = (struct GfxBase *) OpenLibrary ((STRPTR) "graphics.library", 36L);
+	if (GfxBase == NULL)
+	{
+		the_fatal ("graphics.library v36");
+	}
+	KeymapBase = OpenLibrary ((STRPTR) "keymap.library", 36L);
+	if (KeymapBase == NULL)
+	{
+		the_fatal ("keymap.library v36");
+	}
+	/* dos.library: the vbcc startup already opened it (DOSBase is
+	 * the C library's own); nothing to open, nothing to close. */
+
+	ns.LeftEdge = 0;
+	ns.TopEdge = 0;
+	ns.Width = 640;
+	ns.Height = 256;			/* PAL; NTSC falls back below */
+	ns.Depth = 1;				/* monochrome - the editor is */
+	ns.DetailPen = 0;
+	ns.BlockPen = 1;
+	ns.ViewModes = HIRES;
+	ns.Type = CUSTOMSCREEN | SCREENQUIET;
+	ns.Font = &topaz;
+	ns.DefaultTitle = (UBYTE *) "TextStar";
+	ns.Gadgets = NULL;
+	ns.CustomBitMap = NULL;
+	the_screen = OpenScreen (&ns);
+	if (the_screen == NULL)
+	{
+		ns.Height = 200;		/* NTSC: 80x25 cells */
+		the_screen = OpenScreen (&ns);
+	}
+	if (the_screen == NULL)
+	{
+		the_fatal ("OpenScreen (custom screen)");
+	}
+
+	nw.LeftEdge = 0;
+	nw.TopEdge = 0;
+	nw.Width = the_screen->Width;
+	nw.Height = the_screen->Height;
+	nw.DetailPen = -1;
+	nw.BlockPen = -1;
+	nw.IDCMPFlags = IDCMP_RAWKEY;
+	nw.Flags = BACKDROP | BORDERLESS | SMART_REFRESH | NOCAREREFRESH
+		| ACTIVATE | RMBTRAP;
+	nw.FirstGadget = NULL;
+	nw.CheckMark = NULL;
+	nw.Title = (UBYTE *) NULL;
+	nw.Screen = the_screen;
+	nw.BitMap = NULL;
+	nw.MinWidth = 100;
+	nw.MinHeight = 45;
+	nw.MaxWidth = the_screen->Width;
+	nw.MaxHeight = the_screen->Height;
+	nw.Type = CUSTOMSCREEN;
+	the_window = OpenWindow (&nw);
+	if (the_window == NULL)
+	{
+		the_fatal ("OpenWindow");
+	}
+	if (the_window->Flags & BACKDROP)
+	{
+		ShowTitle (the_screen, FALSE);
+	}
+	rp = the_window->RPort;
+
+	the_font = OpenFont (&topaz);
+	if (the_font == NULL)
+	{
+		the_fatal ("OpenFont (topaz 8)");
+	}
+	SetFont (rp, the_font);
+	softmask = AskSoftStyle (rp);
+	cur_style = 0xFFFFFFFF;			/* force the first set */
+	cur_ink = 0xFFFFFFFF;
+
+	the_geometry ();
+	RectFill (rp, 0, 0, (long) the_window->Width - 1,
+		(long) the_window->Height - 1);	/* a blank board */
+	term_ok = 1;
+}
+/* #######################################################################
+ * void ts_term_layout (void)
+ * purpose:
+ *     The geometry re-creation hook (toggle_help on the other
+ *     backends). Amiga: a no-op - the help overlay renders inside
+ *     the same window and the core's repaints restore it.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+void ts_term_layout (void)
+{
+}
+/* #######################################################################
+ * void ts_term_done (void)
+ * purpose:
+ *     Give the display back: the window, the screen, the font,
+ *     the libraries - each guarded, so the call is idempotent and
+ *     safe from the error paths (the_fatal) and ts_term_recover.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+void ts_term_done (void)
+{
+	term_ok = 0;
+	if (the_window != NULL)
+	{
+		CloseWindow (the_window);
+		the_window = NULL;
+	}
+	if (the_screen != NULL)
+	{
+		CloseScreen (the_screen);
+		the_screen = NULL;
+	}
+	if (the_font != NULL)
+	{
+		CloseFont (the_font);
+		the_font = NULL;
+	}
+	if (KeymapBase != NULL)
+	{
+		CloseLibrary (KeymapBase);
+		KeymapBase = NULL;
+	}
+	if (GfxBase != NULL)
+	{
+		CloseLibrary ((struct Library *) GfxBase);
+		GfxBase = NULL;
+	}
+	if (IntuitionBase != NULL)
+	{
+		CloseLibrary ((struct Library *) IntuitionBase);
+		IntuitionBase = NULL;
+	}
+	/* DOSBase stays: the startup.o owns it (see the base block) */
+}
+/* #######################################################################
+ * void ts_term_recover (void)
+ * purpose:
+ *     Re-enter after a shell-out: do_shell tears the display down
+ *     before running the command (the 1995 endwin/system shape);
+ *     on Amiga the full ts_term_init re-opens everything (the
+ *     bases were closed, so the guards hold).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+void ts_term_recover (void)
+{
+	if (!term_ok)
+	{
+		ts_term_init ();
+	}
+}
+/* #######################################################################
+ * void ts_set_cursor (int w, int row, int col)
+ * purpose:
+ *     Position window w's tracked cursor (0-based cell coords).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     int row, int col: the 0-based position.
+ * notes:
+ *     Clamped into the region: a logical cursor beyond the last
+ *     column must not draw outside the window.
+ * ####################################################################### */
+void ts_set_cursor (int w, int row, int col)
+{
+	int	rows;
+
+	if (w == TS_WIN_STATUS || w == TS_WIN_RULER)
+	{
+		rows = 1;
+	}
+	else
+	{
+		rows = editlines;
+	}
+	if (row < 0)
+	{
+		row = 0;
+	}
+	if (row >= rows)
+	{
+		row = rows - 1;
+	}
+	if (col < 0)
+	{
+		col = 0;
+	}
+	if (col >= TS_COLS)
+	{
+		col = TS_COLS - 1;
+	}
+	wrow[w] = row;
+	wcol[w] = col;
+}
+/* #######################################################################
+ * void ts_attr_set (int w, unsigned attr) / ts_attr_on / ts_attr_off
+ * purpose:
+ *     The per-window attribute state - the model the other
+ *     backends use: the state is remembered per window and worn
+ *     by the ts_addch/ts_addstr writes.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     unsigned attr: the TS_ATTR_* bits.
+ * ####################################################################### */
+void ts_attr_set (int w, unsigned attr)
+{
+	wattr[w] = attr;
+}
+void ts_attr_on (int w, unsigned attr)
+{
+	wattr[w] |= attr;
+}
+void ts_attr_off (int w, unsigned attr)
+{
+	wattr[w] &= ~attr;
+}
+/* #######################################################################
+ * void ts_addch (int w, int ch) / ts_addstr (int w, char *s)
+ * purpose:
+ *     Write wearing the window's attr state (see paint).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     int ch / char *s: the cell byte(s).
+ * ####################################################################### */
+void ts_addch (int w, int ch)
+{
+	char	c;
+
+	c = (char) (ch & 0xFF);
+	paint (w, &c, 1, wattr[w]);
+}
+void ts_addstr (int w, char *s)
+{
+	paint (w, s, (int) strlen (s), wattr[w]);
+}
+/* #######################################################################
+ * void ts_put_cell (int w, int ch, unsigned attr)
+ * purpose:
+ *     One cell with an EXPLICIT attribute, ignoring the state -
+ *     the composed per-cell cases (the block highlight, the bold
+ *     [EOF] marker, the reverse ruler).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     int ch: the character.
+ *     unsigned attr: the TS_ATTR_* bits.
+ * ####################################################################### */
+void ts_put_cell (int w, int ch, unsigned attr)
+{
+	char	c;
+
+	c = (char) (ch & 0xFF);
+	paint (w, &c, 1, attr);
+}
+/* #######################################################################
+ * void ts_clrtoeol (int w)
+ * purpose:
+ *     Clear window w's row from the tracked cursor to the right
+ *     edge, with the background.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ * notes:
+ *     RectFill with pen 0 rather than ClearEOL(): the fill is the
+ *     whole cell height and the pen is explicit (ClearEOL()'s
+ *     pen semantics stay a probe item).
+ * ####################################################################### */
+void ts_clrtoeol (int w)
+{
+	long	y;
+
+	if (!term_ok)
+	{
+		return;
+	}
+	y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize);
+	SetAPen (rp, 0);
+	SetDrMd (rp, JAM1);
+	RectFill (rp, (long) (wcol[w] * the_font->tf_XSize), y,
+		(long) the_window->Width - 1,
+		y + the_font->tf_YSize - 1);
+	SetDrMd (rp, JAM2);
+	cur_ink = 0xFFFFFFFF;			/* the pens were touched */
+}
+/* #######################################################################
+ * void ts_erase (int w)
+ * purpose:
+ *     Clear window w's whole region (one row for status/ruler/
+ *     prompt, all edit rows for the edit window).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ * ####################################################################### */
+void ts_erase (int w)
+{
+	int	rows;
+	long	y1;
+	long	y2;
+
+	if (!term_ok)
+	{
+		return;
+	}
+	if (w == TS_WIN_EDIT)
+	{
+		rows = editlines;
+	}
+	else
+	{
+		rows = 1;
+	}
+	y1 = (long) (rorg[w] * the_font->tf_YSize);
+	y2 = y1 + (long) (rows * the_font->tf_YSize) - 1;
+	SetAPen (rp, 0);
+	SetDrMd (rp, JAM1);
+	RectFill (rp, 0, y1, (long) the_window->Width - 1, y2);
+	SetDrMd (rp, JAM2);
+	cur_ink = 0xFFFFFFFF;
+}
+/* #######################################################################
+ * void ts_rule (int w, unsigned attr)
+ * purpose:
+ *     A full-width rule at the window's tracked row: underscore
+ *     cells on the monochrome screen (the other backends' line-
+ *     drawing equivalent).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     unsigned attr: the TS_ATTR_* bits.
+ * ####################################################################### */
+void ts_rule (int w, unsigned attr)
+{
+	char	line[128];
+	int	i;
+	int	row;
+
+	if (TS_COLS > (int) sizeof (line))
+	{
+		return;				/* cannot happen today */
+	}
+	for (i = 0; i < TS_COLS; i++)
+	{
+		line[i] = '_';
+	}
+	row = wrow[w];
+	wcol[w] = 0;
+	paint (w, line, TS_COLS, attr);
+	wrow[w] = row;
+}
+/* #######################################################################
+ * void ts_copy_bg (void) / ts_touch (int w) / ts_update (int w)
+ * purpose:
+ *     The curses-quirk hooks, as no-ops: the single-window cell
+ *     model needs no underlay copy (the prompt writes cells the
+ *     core repaints over - exactly the curses timing) and no
+ *     deferred batch (drawing is immediate).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ * ####################################################################### */
+void ts_copy_bg (void)
+{
+}
+void ts_touch (int w)
+{
+}
+void ts_update (int w)
+{
+}
+/* #######################################################################
+ * void ts_flush (void) / ts_refresh (int w)
+ * purpose:
+ *     The physical update point: everything is already on the
+ *     SMART_REFRESH window, so the flush draws the cursor at the
+ *     edit position (the only deferred object).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ * ####################################################################### */
+void ts_flush (void)
+{
+	draw_cursor ();
+}
+void ts_refresh (int w)
+{
+	draw_cursor ();
+}
+/* #######################################################################
+ * void ts_scroll_ok (int w, int on) / ts_delete_line (int w) /
+ *     ts_insert_line (int w)
+ * purpose:
+ *     The hardware line-op hooks, as no-ops: the core's non-DOS
+ *     repaint paths repaint the rows themselves.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     int on: (scroll_ok) the permission flag.
+ * ####################################################################### */
+void ts_scroll_ok (int w, int on)
+{
+}
+void ts_delete_line (int w)
+{
+}
+void ts_insert_line (int w)
+{
+}
+/* #######################################################################
+ * static int the_read (int block)
+ * purpose:
+ *     The input pump: one translated key, or -1 when nothing
+ *     waits. The fixed raw codes above 0x40 map straight to
+ *     TS_KEY_* (the documented-stable keys - cursor, backspace,
+ *     return, escape, delete, help); everything else goes through
+ *     MapRawKey() for the keymap's ANSI bytes.
+ * returns:
+ *     The key (a character or a TS_KEY_*), or -1 (block == 0 and
+ *     nothing waits).
+ * parameters:
+ *     int block: 1 = wait for a message, 0 = poll.
+ * notes:
+ *     Key-up messages (IECODE_UP_PREFIX) are replied and
+ *     skipped. Shift+cursor maps to the TS_KEY_SR/SF/SLEFT/SRIGHT
+ *     set - the Amiga CAN deliver them, unlike ULTRIX.
+ *     The mapped[] leftover serves multi-byte MapRawKey results
+ *     one byte per read; the pushed[] LIFO serves ts_unread_key.
+ * ####################################################################### */
+static int the_read (int block)
+{
+	struct IntuiMessage *im;
+	struct InputEvent ie;
+	static char buf[8];
+	WORD n;
+	ULONG qual;
+	UWORD code;
+	int k;
+
+	for (;;)
+	{
+		if (block)
+		{
+			Wait (1L << the_window->UserPort->mp_SigBit);
+		}
+		while ((im = (struct IntuiMessage *)
+			GetMsg (the_window->UserPort)) != NULL)
+		{
+			if (im->Class != IDCMP_RAWKEY ||
+			    (im->Code & IECODE_UP_PREFIX))
+			{
+				ReplyMsg ((struct Message *) im);
+				continue;
+			}
+			code = im->Code;
+			qual = im->Qualifier;
+			ie.ie_NextEvent = NULL;
+			ie.ie_Class = IECLASS_RAWKEY;
+			ie.ie_SubClass = 0;
+			ie.ie_Code = code;
+			ie.ie_Qualifier = qual;
+			ie.ie_EventAddress = *(APTR *) im->IAddress;
+			ReplyMsg ((struct Message *) im);
+
+			/* The documented-stable fixed keys first: */
+			k = 0;
+			switch (code)
+			{
+			case 0x4C:			/* Cursor up */
+				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+					? TS_KEY_SR : TS_KEY_UP;
+				break;
+			case 0x4D:			/* Cursor down */
+				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+					? TS_KEY_SF : TS_KEY_DOWN;
+				break;
+			case 0x4F:			/* Cursor left */
+				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+					? TS_KEY_SLEFT : TS_KEY_LEFT;
+				break;
+			case 0x4E:			/* Cursor right */
+				k = (qual & (IEQUALIFIER_LSHIFT | IEQUALIFIER_RSHIFT))
+					? TS_KEY_SRIGHT : TS_KEY_RIGHT;
+				break;
+			case 0x41:			/* Backspace */
+				k = TS_KEY_BACKSPACE;
+				break;
+			case 0x44:			/* Return */
+			case 0x43:			/* Enter (numeric) */
+				k = TS_KEY_ENTER;
+				break;
+			case 0x45:			/* Escape */
+				k = ESC;
+				break;
+			case 0x46:			/* Del / Remove */
+				k = TS_KEY_DC;
+				break;
+			case 0x42:			/* Tab */
+				k = '\t';
+				break;
+			case 0x59:			/* Help */
+				k = TS_KEY_HELP;
+				break;
+			}
+			if (k != 0)
+			{
+				return (k);
+			}
+
+			/* Everything else through the keymap: */
+			n = MapRawKey (&ie, buf, (WORD) sizeof (buf), NULL);
+			if (n > 0)
+			{
+				if (n > (int) sizeof (mapped))
+				{
+					n = (int) sizeof (mapped);
+				}
+				memcpy (mapped, buf, (size_t) n);
+				nmap = n;
+				mapat = 1;
+				return ((int) (unsigned char) mapped[0]);
+			}
+			/* n <= 0: an unmappable key (a qualifier
+			 * combo with no string) - try the next */
+		}
+		if (!block)
+		{
+			return (-1);
+		}
+	}
+}
+/* #######################################################################
+ * int ts_read_key (int w) / ts_peek_key (void) / ts_unread_key (int k)
+ * purpose:
+ *     The input surface: blocking read, non-blocking peek, the
+ *     pushback. The pushback is served first (the ULTRIX/VMS
+ *     pattern), then any MapRawKey leftover, then the pump.
+ * returns:
+ *     The key, or -1 (peek: nothing waiting).
+ * parameters:
+ *     int w: the ts_win window (unused: one message port).
+ *     int k: the pushed-back key.
+ * notes:
+ *     The peek CONSUMES: macro_drain's drain loop requires it
+ *     (the io_vms contract).
+ * ####################################################################### */
+int ts_read_key (int w)
+{
+	if (!term_ok)
+	{
+		return (-1);
+	}
+	if (npush > 0)
+	{
+		return (pushed[--npush]);
+	}
+	if (mapat < nmap)
+	{
+		return ((int) (unsigned char) mapped[mapat++]);
+	}
+	return (the_read (1));
+}
+int ts_peek_key (void)
+{
+	int	k;
+
+	if (!term_ok)
+	{
+		return (-1);
+	}
+	if (npush > 0)
+	{
+		return (pushed[npush - 1]);
+	}
+	if (mapat < nmap)
+	{
+		return ((int) (unsigned char) mapped[mapat]);
+	}
+	k = the_read (0);
+	return (k);
+}
+void ts_unread_key (int k)
+{
+	if (npush < (int) (sizeof (pushed) / sizeof (pushed[0])))
+	{
+		pushed[npush++] = k;
+	}
+}
+/* #######################################################################
+ * void ts_beep (void) / void ts_cursor_visible (int on) /
+ *     char * ts_term_name (void)
+ * purpose:
+ *     The bell (DisplayBeep: the Amiga's visible flash - not all
+ *     machines have speakers), the cursor visibility flag, and
+ *     the info screen's terminal name.
+ * returns:
+ *     ts_term_name: a static string (do not free).
+ * parameters:
+ *     int on: 1 = visible, 0 = hidden.
+ * ####################################################################### */
+void ts_beep (void)
+{
+	if (term_ok)
+	{
+		DisplayBeep (the_screen);
+	}
+}
+void ts_cursor_visible (int on)
+{
+	curvis = on;
+}
+char * ts_term_name (void)
+{
+	return ("AmigaOS Intuition (custom screen, topaz 8)");
+}
+
+#endif /* AMIGA */

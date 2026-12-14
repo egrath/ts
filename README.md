@@ -114,6 +114,7 @@ natively on DEC's Screen Management facility — no curses on VMS.
 | MS-DOS | PDCurses (DOS/4GW) | runtime-verified on real DOS |
 | ULTRIX | DEC's extended cursesX | runtime-verified on real hardware |
 | OpenVMS (VAX) | DEC SMG — no curses | runtime-verified on real hardware |
+| AmigaOS 2.0+ (V36) | Intuition RastPort — no curses | build-verified (probe next) |
 
 ### macOS / Linux (ncurses)
 
@@ -161,6 +162,20 @@ itself. Text files load through the C RTL's text mode, so RMS record
 formats (variable-length, VFC) load with line breaks; saves always
 create Stream_LF files (carriage-return carriage control) — a file
 loaded in another record format is converted on save.
+
+### AmigaOS 2.0+ (V36 — Intuition on a custom screen, no curses)
+
+    make -f Makefile.amiga
+
+cross-builds `build.amiga/ts` (a hunk executable) with **vbcc** and
+the NDK 3.9 headers from the UNIX host; `make -f Makefile.amiga
+probe` builds `tests/amigaprobe.c`, the instrument that verifies
+the screen, the soft styles, and the keyboard mapping before the
+editor runs. `make amigacheck` is the off-hardware gate. The
+backend opens its own custom screen (640×256 PAL / 640×200 NTSC,
+topaz 8) with one borderless window; text is LF-native, so no
+line-ending translation exists at all. Launch with a generous stack
+(`stack 16000` in the Shell).
 
 ## Documentation
 
