@@ -317,6 +317,34 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round seven (the maintainer's
+  minor: loading an EXISTING file, the file name's FIRST
+  character in the status bar renders INVERTED, like a cursor;
+  the non-existing case clean). THE ROOT: stat_print ends with
+  ts_refresh(STATUS) - and my ts_refresh drew the cursor block
+  for EVERY window: every status paint left a complement block
+  on the status row at the tracked cursor (on a character cell
+  it renders INVERTED - "as if there is a cursor"). The stale
+  block persisted because the flicker-round design made the
+  status painters CHANGE-TRACKED: they skip unchanged cells, so
+  nothing ever repainted the block away; the new-file flow
+  differed (the "new file" warning + its dismissal repaint).
+  AND the same class hid a nastier sub-case: the last status
+  paint ("^J for help") leaves the tracked column at TS_COLS -
+  one PAST the edge - and the_block's RectFill on the layer-
+  less offscreen has NO clipping: a write past the raster's
+  row (the memory-corruption class, landing wrapped on the
+  next row). THE FIX: (1) THE LEAVEOK CONTRACT MADE LITERAL -
+  ts_refresh draws the cursor ONLY for the editing surfaces
+  (EDIT/PROMPT); the status and ruler refreshes never place
+  it (the flicker round's leaveok(TRUE) is exactly this
+  clause); (2) the_block clamps the cell to the region's
+  bounds (the past-edge RectFill class dies as defense).
+  VERIFIED: Makefile.amiga + amigacheck zero-warning (hunk
+  executables), cc + smoke 8/8 (io_amiga.c only). NEXT: the
+  status bar renders clean on every load; the cursor visible
+  only in the text and at the prompts.
+
 - 2026-12-14 — THE AMIGA BACKEND, round six (the maintainer's
   findings: the blank screen until a key - "loading a file which
   should fill the screen, blank until cursor-down, then the whole

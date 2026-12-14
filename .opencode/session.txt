@@ -2878,3 +2878,21 @@ blank-until-a-key class dies at the root). VERIFIED: Makefile.amiga
 (io_amiga.c only). NEXT: the hardware pass - the load paints
 immediately, scrolling tracks, bursts show progress, pull-to-front
 repairs instantly.
+
+== 2026-12-14 - the Amiga backend, round seven: the leaveok clause ==
+
+The maintainer's minor: loading an EXISTING file, the name's first
+status-bar character renders INVERTED; the non-existing case clean.
+ROOT: stat_print ends with ts_refresh(STATUS) and my ts_refresh drew
+the cursor block for EVERY window - every status paint left a
+complement block at the tracked cursor (on a character cell =
+inverted); the change-tracked status painters skip unchanged cells,
+so the stale block never got repainted away (the new-file flow
+differed: the "new file" warning's repaint). The same class hid a
+memory bug: the last status paint's tracked column sits at TS_COLS
+(one past the edge) and the_block's layer-less RectFill has no
+clipping - a write past the raster's row. FIX: (1) the LEAVEOK
+CONTRACT literal - ts_refresh draws the cursor only for EDIT/PROMPT;
+(2) the_block clamps to the region's bounds. VERIFIED: zero-warning
+builds + amigacheck + cc + smoke 8/8. The flicker round's
+leaveok(TRUE) was exactly this clause; the backend forgot it.

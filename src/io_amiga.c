@@ -445,6 +445,22 @@ static void the_block (int w, int row, int col)
 	long	x;
 	long	y;
 
+	/* The edge clamps: the tracked column can stand one PAST the
+	 * last cell (a paint that ran to the row's end); a RectFill
+	 * there on the layer-less offscreen would write PAST the
+	 * raster's row - the memory-corruption class. */
+	if (col >= TS_COLS)
+	{
+		col = TS_COLS - 1;
+	}
+	if (row < 0)
+	{
+		row = 0;
+	}
+	if (row >= wrows[w])
+	{
+		row = wrows[w] - 1;
+	}
 	x = (long) (col * the_font->tf_XSize);
 	y = (long) ((rorg[w] + row) * the_font->tf_YSize);
 	the_touch_rows (y, y + the_font->tf_YSize - 1);
@@ -1264,9 +1280,16 @@ void ts_flush (void)
 }
 void ts_refresh (int w)
 {
-	draw_cursor ();
-	the_blit (0);				/* an editing surface: the
-						 * echo shows at once */
+	/* The leaveok contract: only the editing surfaces place the
+	 * cursor - the status and ruler windows' refreshes NEVER draw
+	 * a block (their tracked painters skip unchanged cells, so a
+	 * block there would sit stale forever - the inverted file
+	 * name's first character). */
+	if (w == TS_WIN_EDIT || w == TS_WIN_PROMPT)
+	{
+		draw_cursor ();
+	}
+	the_blit (0);
 }
 /* #######################################################################
  * void ts_scroll_ok (int w, int on) / ts_delete_line (int w) /
