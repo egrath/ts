@@ -55,6 +55,9 @@
 
 #include <exec/types.h>
 #include <exec/ports.h>
+#include <exec/lists.h>			/* IsListEmpty: the coalescing
+					 * check (a pending IDCMP
+					 * message = a key) */
 #include <exec/memory.h>			/* AllocMem/FreeRaster's pool */
 #include <dos/dos.h>
 #include <intuition/intuition.h>
@@ -142,6 +145,11 @@ static char	*shadow_c[TS_WIN_COUNT];	/* the chars (' ') */
 static unsigned *shadow_a[TS_WIN_COUNT];	/* the attrs (NORMAL) */
 static int	dirty[TS_WIN_COUNT];		/* ts_touch armed it */
 static int	wrows[TS_WIN_COUNT];		/* the region's rows */
+/* The touched pixel rows since the last actual blit - the dirty
+ * band the blit copies (a keystroke touches 1-3 rows, ~20x less
+ * than the full window). */
+static int	blit_y1 = 0x7FFFFFFF;
+static int	blit_y2 = -1;			/* empty until a draw */
 
 /* The input buffers: the pushback LIFO (the ULTRIX/VMS pattern)
  * and the MapRawKey leftover (a dead-key or Alt combo can map to
@@ -163,8 +171,8 @@ static void the_block (int w, int row, int col);
 static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
 static void the_blit (void);
-static void the_blit (void);
 static void the_reveal (int skip);
+static void the_touch_rows (int y1, int y2);
 static int the_read (int block);
 
 /* #######################################################################
@@ -395,6 +403,9 @@ static void paint (int w, char *s, int len, unsigned attr)
 			x = (long) (wcol[w] * the_font->tf_XSize);
 			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
 				+ the_font->tf_Baseline);
+			the_touch_rows (y - the_font->tf_Baseline,
+				y - the_font->tf_Baseline
+				+ the_font->tf_YSize - 1);
 			Move (&orp, x, y);
 			Text (&orp, s, (long) seg);
 			wcol[w] += seg;
@@ -428,6 +439,7 @@ static void the_block (int w, int row, int col)
 
 	x = (long) (col * the_font->tf_XSize);
 	y = (long) ((rorg[w] + row) * the_font->tf_YSize);
+	the_touch_rows (y, y + the_font->tf_YSize - 1);
 	SetDrMd (&orp, COMPLEMENT);
 	RectFill (&orp, x, y,
 		x + the_font->tf_XSize - 1,
@@ -673,6 +685,7 @@ void ts_term_init (void)
 	SetDrMd (&orp, JAM1);
 	RectFill (&orp, 0, 0, (long) the_window->Width - 1,
 		(long) the_window->Height - 1);	/* a blank board */
+	the_touch_rows (0, (int) the_window->Height - 1);
 	SetDrMd (&orp, JAM2);
 	cur_ink = 0xFFFFFFFF;
 	term_ok = 1;
@@ -932,6 +945,7 @@ void ts_clrtoeol (int w)
 		}
 	}
 	y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize);
+	the_touch_rows (y, y + the_font->tf_YSize - 1);
 	SetAPen (&orp, 0);
 	SetDrMd (&orp, JAM1);
 	RectFill (&orp, (long) (wcol[w] * the_font->tf_XSize), y,
@@ -988,6 +1002,7 @@ void ts_erase (int w)
 	}
 	y1 = (long) (rorg[w] * the_font->tf_YSize);
 	y2 = y1 + (long) (rows * the_font->tf_YSize) - 1;
+	the_touch_rows ((int) y1, (int) y2);
 	SetAPen (&orp, 0);
 	SetDrMd (&orp, JAM1);
 	RectFill (&orp, 0, y1, (long) the_window->Width - 1, y2);
@@ -1055,15 +1070,69 @@ void ts_copy_bg (void)
  * parameters:
  *     None.
  * ####################################################################### */
+/* #######################################################################
+ * static void the_touch_rows (int y1, int y2)
+ * purpose:
+ *     Record the pixel rows a drawing op touched - the blit's
+ *     dirty band (a keystroke touches 1-3 rows, ~20x less than
+ *     the full window).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int y1, int y2: the pixel row range (inclusive).
+ * ####################################################################### */
+static void the_touch_rows (int y1, int y2)
+{
+	if (y1 < blit_y1)
+	{
+		blit_y1 = y1;
+	}
+	if (y2 > blit_y2)
+	{
+		blit_y2 = y2;
+	}
+}
+/* #######################################################################
+ * static void the_blit (void)
+ * purpose:
+ *     The ONE physical update: copy the backing bitmap's touched
+ *     band to the window - the doupdate half of the contract.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     THE COALESCING RULE (the type-ahead fix): a key waiting in
+ *     the port means the next cycle's paints overwrite whatever
+ *     this blit would show - SKIP it, and the repeat-storm
+ *     backlog drains at paint speed with no wasted blits. The
+ *     natural hook lands exactly: the blocking read happens
+ *     when the queue is empty, and its blit then fires with the
+ *     final state - a held-key storm resolves as ONE visual
+ *     step. The window's IDCMP carries RAWKEY only, so a
+ *     pending message IS a key.
+ *     The band accumulates across skipped blits, so the eventual
+ *     copy covers everything touched since the last real one.
+ * ####################################################################### */
 static void the_blit (void)
 {
 	if (!term_ok || obm == NULL)
 	{
 		return;
 	}
-	BltBitMapRastPort (obm, 0, 0, rp, 0, 0,
-		(long) the_window->Width, (long) the_window->Height,
-		0xC0);
+	if (!IsListEmpty (&the_window->UserPort->mp_MsgList))
+	{
+		return;			/* input pending: coalesce */
+	}
+	if (blit_y1 > blit_y2)
+	{
+		return;			/* nothing changed */
+	}
+	BltBitMapRastPort (obm, 0, (long) blit_y1, rp, 0,
+		(long) blit_y1, (long) the_window->Width,
+		(long) (blit_y2 - blit_y1 + 1), 0xC0);
+	blit_y1 = 0x7FFFFFFF;		/* the band is spent */
+	blit_y2 = -1;
 }
 /* #######################################################################
  * void ts_touch (int w) / static void the_reveal (int skip)
@@ -1136,6 +1205,10 @@ static void the_reveal (int skip)
 				}
 				cursor_covered (w, row, c1, c1 + len);
 				the_style (attr);
+				the_touch_rows (
+					(rorg[w] + row) * the_font->tf_YSize,
+					(rorg[w] + row) * the_font->tf_YSize
+					+ the_font->tf_YSize - 1);
 				Move (&orp,
 				      (long) (c1 * the_font->tf_XSize),
 				      (long) ((rorg[w] + row)

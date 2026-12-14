@@ -8,6 +8,11 @@
 # includes at ~/opt/vbcc (see ~/opt/vbcc/env.txt). AmigaOS 2.0+
 # (V36): every call in io_amiga.c is V36 or older.
 #
+# THE TARGET MACHINE is the A1200 (68EC020): -O4 -speed -cpu=68020.
+# The EC020 executes the full 68020 integer set (no FPU code -
+# no -m881/-m040). OS 2.0+ runs the same binary on lesser machines
+# (68000 code would be the alternative target, not chosen).
+#
 # STACK: launch with a comfortable stack ("stack 16000" in the
 # Shell before running ts, or from a script that sets it) - the
 # editor's 2K I/O buffers exceed the 2.0 Shell default.
@@ -16,7 +21,10 @@ VBCC	= $(HOME)/opt/vbcc
 VC	= $(VBCC)/bin/vc
 NDKINC	= $(VBCC)/NDK_3.9/Include/include_h
 NDKLIB	= $(VBCC)/NDK_3.9/Include/linker_libs
-CFLAGS	= +aos68k -I$(NDKINC) -O1 -DAMIGA
+CFLAGS	= +aos68k -I$(NDKINC) -DAMIGA -O4 -speed -cpu=68020
+LFLAGS	= +aos68k			# the link runs WITHOUT the optimizer
+				# flags (vlink's pass-limit advisory is
+				# pure noise; the codegen is done at -c)
 SRCDIR	= src
 BUILDDIR = build.amiga
 
@@ -32,10 +40,10 @@ all : $(BUILDDIR)/ts
 probe : $(BUILDDIR)/amigaprobe
 
 $(BUILDDIR)/ts : $(OBJS)
-	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -o $@ $(OBJS)
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(LFLAGS) -o $@ $(OBJS)
 
 $(BUILDDIR)/amigaprobe : $(BUILDDIR)/amigaprobe.o
-	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -o $@ $<
+	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(LFLAGS) -o $@ $<
 
 $(BUILDDIR)/amigaprobe.o : tests/amigaprobe.c
 	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)

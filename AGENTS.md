@@ -317,6 +317,44 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round five (the maintainer's
+  repro: single keys clean, but HOLDING a key and then pressing
+  backspace - "it continues going in the right direction first" -
+  the cursor marching forward printing the backlog before the
+  backspace lands). THE MECHANISM, named precisely: not the
+  double buffer "not catching up" - the INPUT QUEUE: Intuition
+  generates repeats at up to ~20/sec while each editor cycle
+  (paint + the full ~20K blit) ran SLOWER on the 68000 - the
+  queue grows while held, the backspace queues behind the
+  backlog, and each backlog key pays a full blit nobody ever
+  sees. THE FIX, two layers, both the period-correct Amigaidiom:
+  (1) THE COALESCING RULE in the_blit: a pending message in the
+  window's IDCMP port (RAWKEY only - a pending message IS a key)
+  means the next cycle's paints overwrite whatever this blit
+  would show - SKIP it. The natural hook lands exactly: the
+  blocking read happens when the queue is EMPTY, so its blit
+  fires with the final state - a held-key storm resolves as ONE
+  visual step, the backlog drains at paint speed. The band
+  accumulates across skipped blits so the eventual copy covers
+  everything. (2) THE DIRTY BAND: every drawing op reports its
+  pixel rows (the_touch_rows) and the blit copies only the
+  touched range - a keystroke touches 1-3 rows, ~20x less than
+  the full window; single-key latency drops below the repeat
+  interval, so the backlog no longer grows at all. THE TARGET
+  FLAGS (the maintainer's, for the A1200 - 68EC020):
+  -O4 -speed -cpu=68020 at COMPILE time; the LINK runs without
+  the optimizer flags (vlink's "more than 30 optimizer passes"
+  advisory at -O4 is pure noise - the codegen is done at -c;
+  the house zero-warning bar stays met by splitting CFLAGS from
+  LFLAGS). THE STACK note stays (the A1200 has more, but the
+  2.0 Shell default still wants the "stack" command). VERIFIED:
+  Makefile.amiga + amigacheck zero-warning (both binaries hunk
+  executables at -O4/68020), cc/gcc-16/wcc + smoke 8/8
+  (io_amiga.c + the two Makefiles only - zero core edits).
+  NEXT HARDWARE PASS: hold a key two seconds, release, press
+  backspace - the text lands as one step, the deletion crisp;
+  single keys unchanged; the overall feel at -O4/68020.
+
 - 2026-12-14 — THE AMIGA BACKEND, round four (the maintainer's
   hardware findings: a rectangle glyph after "Abandon (Y/N)? N";
   and the flicker/slow updates, worst in the ruler area).

@@ -2826,3 +2826,26 @@ remembered for FreeRaster; freed before the window; re-init safe.
 VERIFIED: Makefile.amiga + amigacheck zero-warning, the other gates +
 smoke 8/8 (io_amiga.c only). NEXT: the hardware pass - no rectangle,
 a smooth fast screen.
+
+== 2026-12-14 - the Amiga backend, round five: the type-ahead backlog + the A1200 flags ==
+
+The maintainer's repro: holding a key then pressing backspace - "it
+continues going in the right direction first" - the backlog marching
+before the deletion. MECHANISM: the INPUT queue, not the buffer:
+Intuition repeats at ~20/sec, each cycle (paint + full ~20K blit)
+ran slower - the queue grew while held, the backspace queued behind,
+each backlog key paying a blit nobody sees. FIX (1): the COALESCING
+RULE in the_blit - a pending IDCMP message (RAWKEY only: a message
+IS a key) skips the blit; the blocking read happens queue-empty, so
+its blit fires with the final state - a storm resolves as ONE
+visual step. The band accumulates across skips. FIX (2): the DIRTY
+BAND - every op reports its pixel rows (the_touch_rows), the blit
+copies only the touched range (a keystroke = 1-3 rows, ~20x less);
+single-key latency drops below the repeat interval - the backlog
+no longer grows. THE A1200 FLAGS (the maintainer's): -O4 -speed
+-cpu=68020 at COMPILE; the LINK without them (vlink's "30 optimizer
+passes" advisory is noise - CFLAGS/LFLAGS split keeps zero
+warnings). VERIFIED: Makefile.amiga + amigacheck zero-warning (hunk
+executables at -O4/68020), the other gates + smoke 8/8 (io_amiga.c
++ the two Makefiles). NEXT: hold a key, release, backspace - one
+step, crisp deletion.
