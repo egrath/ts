@@ -2750,3 +2750,30 @@ executables", the four other gates + smoke 8/8 clean (ts.h's
 include restructure transparent everywhere). NEXT: the probe under
 FS-UAE (Kickstart 2.04) or the hardware - the geometry/styles/
 key-sweep run; the checklist lives in io_amiga.c's header.
+
+== 2026-12-14 - the Amiga backend, round two: the cursor + the drag bar ==
+
+The maintainer's hardware findings: (1) the cursor invisible while
+typing but "drawn but static" after ^K/^O; (2) the drag-bar request.
+DECODED: display() ends with ts_flush BEFORE ts_cursor_visible(1) -
+curses' hardware cursor materializes asynchronously at the re-enable;
+this backend drew synchronously at flush, gated on the still-clear
+flag: never drawn. The ^K/^O help paths DID reach ts_refresh with the
+flag set - drawing at the PAINT-TRACKING row/col (the help paints'
+residue): the static block. FIX: the LOGICAL CURSOR (ts_set_cursor
+records cwin/crow/ccol apart from the paint tracking), the draw
+points = ts_cursor_visible(1) + ts_refresh, and the GUARDED UNDRAW:
+visible(0) complements the block back unless a paint COVERED the
+drawn cell (paint/ts_clrtoeol/ts_erase report rectangles through
+cursor_covered(); a covered block is consumed - complementing it
+back would invert a normal cell). Long jumps undraw exactly.
+THE DRAG BAR: the round-one shape suppressed it twice (SCREENQUIET
++ the BACKDROP window covering it); now the standard custom-screen
+shape: the bar renders (no SCREENQUIET), the borderless window
+sits BELOW it (TopEdge = BarHeight+1) - the screen drags by its
+bar, the depth gadget pushes it behind Workbench; the geometry
+self-adjusts (PAL 80x30, NTSC 80x23). VERIFIED: Makefile.amiga +
+amigacheck zero-warning, both binaries hunk executables, the other
+gates + smoke 8/8 untouched (zero core edits this round). NEXT:
+the hardware pass - cursor follows everything, no ghost blocks on
+jumps, the screen drags.

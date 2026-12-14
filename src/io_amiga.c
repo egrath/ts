@@ -97,6 +97,20 @@ static unsigned wattr[TS_WIN_COUNT];
 static unsigned long softmask;		/* the style bits this font allows */
 static int curvis = 1;			/* the cursor visibility flag */
 static int term_ok = 0;			/* the init succeeded */
+/* The LOGICAL cursor - the core's last ts_set_cursor, separate
+ * from the paint-tracking state (the paints advance wrow/wcol
+ * everywhere; the cursor belongs where the core put it). The
+ * drawn bookkeeping makes the undraw exact: a cursor block that
+ * a paint covered must never be complemented back (that would
+ * invert a normal cell). */
+static int cwin = TS_WIN_EDIT;		/* the cursor's window */
+static int crow = 0;
+static int ccol = 0;
+static int drawn = 0;			/* a cursor block is up */
+static int dwin;			/* where it was drawn */
+static int drow;
+static int dcol;
+static int painted_over = 0;		/* a paint covered it */
 
 /* The input buffers: the pushback LIFO (the ULTRIX/VMS pattern)
  * and the MapRawKey leftover (a dead-key or Alt combo can map to
@@ -114,6 +128,8 @@ static void the_fatal (char *why);
 static void the_geometry (void);
 static void the_style (unsigned attr);
 static void paint (int w, char *s, int len, unsigned attr);
+static void the_block (int w, int row, int col);
+static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
 static int the_read (int block);
 
@@ -272,6 +288,7 @@ static void paint (int w, char *s, int len, unsigned attr)
 		if (seg > 0)
 		{
 			the_style (attr);
+			cursor_covered (w, wrow[w], wcol[w], wcol[w] + seg);
 			x = (long) (wcol[w] * the_font->tf_XSize);
 			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
 				+ the_font->tf_Baseline);
@@ -291,31 +308,23 @@ static void paint (int w, char *s, int len, unsigned attr)
 	}
 }
 /* #######################################################################
- * static void draw_cursor (void)
+ * static void the_block (int w, int row, int col)
  * purpose:
- *     The editor's cursor: a COMPLEMENT-mode block over the cell
- *     at the edit window's tracked position - the classic Amiga
- *     text cursor, the character under it shows reversed.
+ *     The COMPLEMENT rect over one cell - the cursor block's
+ *     both directions (draw and undraw are the same call).
  * returns:
  *     Nothing.
  * parameters:
- *     None.
- * notes:
- *     No undraw bookkeeping: the next JAM2 paint overwrites the
- *     cell, so one complement draw per flush is exact.
+ *     int w: the window whose region the row counts from.
+ *     int row, int col: the cell (window-relative).
  * ####################################################################### */
-static void draw_cursor (void)
+static void the_block (int w, int row, int col)
 {
 	long	x;
 	long	y;
 
-	if (!term_ok || !curvis)
-	{
-		return;
-	}
-	x = (long) (wcol[TS_WIN_EDIT] * the_font->tf_XSize);
-	y = (long) ((rorg[TS_WIN_EDIT] + wrow[TS_WIN_EDIT])
-		* the_font->tf_YSize);
+	x = (long) (col * the_font->tf_XSize);
+	y = (long) ((rorg[w] + row) * the_font->tf_YSize);
 	SetDrMd (rp, COMPLEMENT);
 	RectFill (rp, x, y,
 		x + the_font->tf_XSize - 1,
@@ -323,11 +332,90 @@ static void draw_cursor (void)
 	SetDrMd (rp, JAM2);
 }
 /* #######################################################################
+ * static void draw_cursor (void)
+ * purpose:
+ *     Put the cursor block at the LOGICAL cursor (cwin/crow/ccol
+ *     - the core's last ts_set_cursor), undrawing a block that
+ *     moved: a block a paint covered is NOT complemented back
+ *     (that would invert a normal cell) - the paint consumed it.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The curses contract in backend form: the cursor materializes
+ *     at the calls where the hardware cursor would appear - the
+ *     ts_refresh of an editing surface and ts_cursor_visible(1)
+ *     after a display cycle (the cycle ends with visible(1) AFTER
+ *     the flush, so drawing at flush time never sees the flag).
+ *     No undraw bookkeeping beyond painted_over: a paint that
+ *     covers the drawn cell consumes the block.
+ * ####################################################################### */
+static void draw_cursor (void)
+{
+	if (!term_ok || !curvis)
+	{
+		return;
+	}
+	if (drawn)
+	{
+		if (dwin == cwin && drow == crow && dcol == ccol)
+		{
+			return;				/* already there */
+		}
+		if (painted_over)
+		{
+			painted_over = 0;		/* the paint ate it */
+		}
+		else
+		{
+			the_block (dwin, drow, dcol);	/* undraw */
+		}
+		drawn = 0;
+	}
+	the_block (cwin, crow, ccol);
+	dwin = cwin;
+	drow = crow;
+	dcol = ccol;
+	drawn = 1;
+}
+/* #######################################################################
+ * static void cursor_covered (int w, int row, int col1, int col2)
+ * purpose:
+ *     The painted-over bookkeeping: a paint that covers the drawn
+ *     cursor cell must stop the undraw (see draw_cursor). One row
+ *     of cells at a time - paint()/ts_clrtoeol()/ts_erase() report
+ *     their rectangles here.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the painted window.
+ *     int row: the window-relative row.
+ *     int col1, int col2: the covered columns (col2 exclusive).
+ * ####################################################################### */
+static void cursor_covered (int w, int row, int col1, int col2)
+{
+	int	abs_row;
+	int	cell_row;
+
+	if (!drawn || painted_over)
+	{
+		return;
+	}
+	abs_row = rorg[w] + row;
+	cell_row = rorg[dwin] + drow;
+	if (abs_row == cell_row && dcol >= col1 && dcol < col2)
+	{
+		painted_over = 1;
+	}
+}
+/* #######################################################################
  * void ts_term_init (void)
  * purpose:
  *     Bring the display up: the libraries, the custom screen
- *     (monochrome, topaz 8 - a ROM font - SCREENQUIET so nothing
- *     else paints into it), the borderless BACKDROP window, the
+ *     (monochrome, topaz 8 - a ROM font - with its title bar
+ *     DRAGGABLE: the standard custom-screen chrome, the drag bar
+ *     plus the depth gadget), the borderless window BELOW the bar,
  *     font, the soft-style mask, and the editor geometry.
  * returns:
  *     Nothing.
@@ -335,8 +423,11 @@ static void draw_cursor (void)
  *     None.
  * notes:
  *     PAL first (640x256 = 80x32 cells), NTSC (640x200 = 80x25)
- *     as the fallback. A BACKDROP window covers the screen title
- *     area - ShowTitle(FALSE) keeps the geometry exact. Re-runnable
+ *     as the fallback. The screen's TITLE BAR stays visible (the
+ *     drag bar - the screen pulls down / pushes behind Workbench
+ *     like any custom-screen application); the window sits BELOW
+ *     it (TopEdge = BarHeight+1), so the geometry self-adjusts.
+ *     Re-runnable
  *     (ts_term_recover re-enters here after a shell-out): every
  *     object is guarded.
  * ####################################################################### */
@@ -372,7 +463,9 @@ void ts_term_init (void)
 	ns.DetailPen = 0;
 	ns.BlockPen = 1;
 	ns.ViewModes = HIRES;
-	ns.Type = CUSTOMSCREEN | SCREENQUIET;
+	ns.Type = CUSTOMSCREEN;		/* no SCREENQUIET: the drag
+					 * bar (title + depth gadget)
+					 * is the point */
 	ns.Font = &topaz;
 	ns.DefaultTitle = (UBYTE *) "TextStar";
 	ns.Gadgets = NULL;
@@ -389,14 +482,16 @@ void ts_term_init (void)
 	}
 
 	nw.LeftEdge = 0;
-	nw.TopEdge = 0;
+	nw.TopEdge = the_screen->BarHeight + 1;	/* below the drag bar */
 	nw.Width = the_screen->Width;
-	nw.Height = the_screen->Height;
+	nw.Height = the_screen->Height
+		- (the_screen->BarHeight + 1);
 	nw.DetailPen = -1;
 	nw.BlockPen = -1;
 	nw.IDCMPFlags = IDCMP_RAWKEY;
-	nw.Flags = BACKDROP | BORDERLESS | SMART_REFRESH | NOCAREREFRESH
-		| ACTIVATE | RMBTRAP;
+	nw.Flags = BORDERLESS | SMART_REFRESH | NOCAREREFRESH
+		| ACTIVATE | RMBTRAP;	/* no BACKDROP: it would cover
+					 * the screen's drag bar */
 	nw.FirstGadget = NULL;
 	nw.CheckMark = NULL;
 	nw.Title = (UBYTE *) NULL;
@@ -405,16 +500,13 @@ void ts_term_init (void)
 	nw.MinWidth = 100;
 	nw.MinHeight = 45;
 	nw.MaxWidth = the_screen->Width;
-	nw.MaxHeight = the_screen->Height;
+	nw.MaxHeight = the_screen->Height
+		- (the_screen->BarHeight + 1);
 	nw.Type = CUSTOMSCREEN;
 	the_window = OpenWindow (&nw);
 	if (the_window == NULL)
 	{
 		the_fatal ("OpenWindow");
-	}
-	if (the_window->Flags & BACKDROP)
-	{
-		ShowTitle (the_screen, FALSE);
 	}
 	rp = the_window->RPort;
 
@@ -555,6 +647,11 @@ void ts_set_cursor (int w, int row, int col)
 	}
 	wrow[w] = row;
 	wcol[w] = col;
+	/* The logical cursor - where the cursor block belongs when it
+	 * next materializes (the curses "hardware cursor" position). */
+	cwin = w;
+	crow = row;
+	ccol = col;
 }
 /* #######################################################################
  * void ts_attr_set (int w, unsigned attr) / ts_attr_on / ts_attr_off
@@ -643,6 +740,7 @@ void ts_clrtoeol (int w)
 	{
 		return;
 	}
+	cursor_covered (w, wrow[w], wcol[w], TS_COLS);
 	y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize);
 	SetAPen (rp, 0);
 	SetDrMd (rp, JAM1);
@@ -679,6 +777,14 @@ void ts_erase (int w)
 	else
 	{
 		rows = 1;
+	}
+	{
+		int	r;
+
+		for (r = 0; r < rows; r++)
+		{
+			cursor_covered (w, r, 0, TS_COLS);
+		}
 	}
 	y1 = (long) (rorg[w] * the_font->tf_YSize);
 	y2 = y1 + (long) (rows * the_font->tf_YSize) - 1;
@@ -980,7 +1086,36 @@ void ts_beep (void)
 }
 void ts_cursor_visible (int on)
 {
-	curvis = on;
+	if (!term_ok)
+	{
+		curvis = on;
+		return;
+	}
+	if (on)
+	{
+		curvis = 1;
+		draw_cursor ();			/* materialize (the display
+						 * cycle ends HERE - the
+						 * flush ran while the flag
+						 * was still clear, exactly
+						 * the curses timing) */
+	}
+	else
+	{
+		curvis = 0;
+		if (drawn)
+		{
+			if (painted_over)
+			{
+				painted_over = 0;	/* the paint ate it */
+			}
+			else
+			{
+				the_block (dwin, drow, dcol);	/* undraw */
+			}
+			drawn = 0;
+		}
+	}
 }
 char * ts_term_name (void)
 {

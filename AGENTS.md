@@ -317,6 +317,49 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round two (the maintainer's
+  hardware findings: the cursor invisible while typing but
+  "drawn but static" after ^K/^O; and the drag-bar request).
+  BUG 1, fully decoded: the core's display() cycle ends with
+  ts_flush() BEFORE ts_cursor_visible(1) - on curses the
+  hardware cursor materializes asynchronously at the re-enable,
+  but this backend drew SYNCHRONOUSLY at flush, gated on the
+  flag that was still clear: the draw never happened. The ^K/^O
+  paths draw at ts_refresh(EDIT) with curvis==1 - at the PAINT-
+  TRACKING row/col, which the help-table paints had left
+  wherever: the static block. THE FIX: (a) THE LOGICAL CURSOR -
+  ts_set_cursor records the core's intended position (cwin/
+  crow/ccol) SEPARATE from the paint-tracking wrow/wcol (the
+  paints advance their own state; the cursor belongs where the
+  core put it); draw_cursor uses the logical one. (b) THE DRAW
+  POINTS = where a hardware cursor would materialize:
+  ts_cursor_visible(1) (the display cycle's true end) and
+  ts_refresh (the prompt echo / help paths). (c) THE GUARDED
+  UNDRAW: visible(0) complements the block back - unless a
+  paint COVERED the drawn cell since (typing inserts the char
+  right over it, the help tables erase it): paint()/
+  ts_clrtoeol()/ts_erase() report their rectangles through
+  cursor_covered(), and a covered block is consumed (complement-
+  ing it back would invert a NORMAL cell - the ghost-block bug
+  the naive undraw would have). Long jumps (^X, ^Q-R) undraw
+  exactly: nothing painted the old cell. BUG 2: the drag bar -
+  the custom screen's own title bar, suppressed twice in round
+  one (SCREENQUIET + the BACKDROP window covering it); the
+  standard custom-screen shape now: no SCREENQUIET (the bar
+  must render), no BACKDROP, the borderless window BELOW the
+  bar (TopEdge = BarHeight+1, Height = Height - (BarHeight+1))
+  - the bar drags the screen down / the depth gadget pushes it
+  behind Workbench like any custom-screen application, and the
+  geometry self-adjusts (PAL 80x30, NTSC 80x23 - the editor's
+  dynamic editlines absorbs it). The probe carries the same
+  shape. VERIFIED: Makefile.amiga + amigacheck zero-warning
+  (both binaries hunk executables), cc/gcc-16/wcc + smoke 8/8
+  (this round touches only io_amiga.c + amigaprobe.c - zero
+  core edits). NEXT HARDWARE PASS: the cursor must follow every
+  keystroke, arrow, jump and prompt; no ghost blocks on ^X/^Q
+  jumps; the screen drags by its bar; the probe's geometry line
+  reports the bar-adjusted rows.
+
 - 2026-12-14 — THE AMIGA BACKEND, round one (the maintainer's
   work order: io_amiga.c for AmigaOS 2.0+ on its own Intuition
   screen; the research round chose OPTION B - the RastPort, not

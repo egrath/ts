@@ -181,7 +181,7 @@ main (int argc, char **argv)
 	ns.DetailPen = 0;
 	ns.BlockPen = 1;
 	ns.ViewModes = HIRES;
-	ns.Type = CUSTOMSCREEN | SCREENQUIET;
+	ns.Type = CUSTOMSCREEN;		/* the drag bar renders */
 	ns.Font = &topaz;
 	ns.DefaultTitle = (UBYTE *) "TextStar probe";
 	ns.Gadgets = NULL;
@@ -200,14 +200,14 @@ main (int argc, char **argv)
 	}
 
 	nw.LeftEdge = 0;
-	nw.TopEdge = 0;
+	nw.TopEdge = scr->BarHeight + 1;	/* below the drag bar */
 	nw.Width = scr->Width;
-	nw.Height = scr->Height;
+	nw.Height = scr->Height - (scr->BarHeight + 1);
 	nw.DetailPen = -1;
 	nw.BlockPen = -1;
 	nw.IDCMPFlags = IDCMP_RAWKEY;
-	nw.Flags = BACKDROP | BORDERLESS | SMART_REFRESH | NOCAREREFRESH
-		| ACTIVATE | RMBTRAP;
+	nw.Flags = BORDERLESS | SMART_REFRESH | NOCAREREFRESH
+		| ACTIVATE | RMBTRAP;	/* no BACKDROP: the bar stays */
 	nw.FirstGadget = NULL;
 	nw.CheckMark = NULL;
 	nw.Title = (UBYTE *) NULL;
@@ -216,7 +216,7 @@ main (int argc, char **argv)
 	nw.MinWidth = 100;
 	nw.MinHeight = 45;
 	nw.MaxWidth = scr->Width;
-	nw.MaxHeight = scr->Height;
+	nw.MaxHeight = scr->Height - (scr->BarHeight + 1);
 	nw.Type = CUSTOMSCREEN;
 	win = OpenWindow (&nw);
 	if (win == NULL)
@@ -224,10 +224,6 @@ main (int argc, char **argv)
 		CloseScreen (scr);
 		Printf ("probe: OpenWindow failed\n");
 		return (20);
-	}
-	if (win->Flags & BACKDROP)
-	{
-		ShowTitle (scr, FALSE);
 	}
 	rp = win->RPort;
 	font = OpenFont (&topaz);
@@ -239,7 +235,7 @@ main (int argc, char **argv)
 	RectFill (rp, 0, 0, (long) win->Width - 1, (long) win->Height - 1);
 	probe_style (0);
 	probe_line (0, "TextStar Amiga probe - the geometry:");
-	probe_line (1, "the screen and window opened, topaz 8 set");
+	probe_line (1, "the screen with its DRAG BAR, window below it");
 	probe_line (3, "PLAIN TEXT (pen 1 on pen 0, JAM2)");
 	probe_style (1);
 	probe_line (4, "FSF_BOLD - the overprint soft style");
