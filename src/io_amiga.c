@@ -55,6 +55,7 @@
 
 #include <exec/types.h>
 #include <exec/ports.h>
+#include <exec/memory.h>			/* AllocMem/FreeRaster's pool */
 #include <dos/dos.h>
 #include <intuition/intuition.h>
 #include <intuition/screens.h>
@@ -85,7 +86,23 @@ extern struct ExecBase *SysBase;	/* the vbcc startup defines it */
 
 static struct Screen *the_screen;
 static struct Window *the_window;
-static struct RastPort *rp;			/* the_window->RPort */
+static struct RastPort *rp;			/* the_window->RPort: the
+						 * BLIT TARGET ONLY */
+static struct BitMap *obm;			/* the offscreen backing
+						 * plane - all drawing
+						 * lands here (the
+						 * virtual-screen model:
+						 * the intermediate states
+						 * never reach the display;
+						 * one blit per flush) */
+static struct RastPort orp;			/* the drawing rastport
+						 * over obm - layer-less:
+						 * the per-call layer
+						 * locking of the window
+						 * rastport is the slow
+						 * path on a 7MHz 68000 */
+static int obm_w;				/* the allocated sizes */
+static int obm_h;				/* (FreeRaster's demand) */
 static struct TextFont *the_font;		/* topaz 8, a ROM font */
 static struct TextAttr topaz = { "topaz.font", 8, FS_NORMAL, FPF_ROMFONT };
 
@@ -145,6 +162,8 @@ static void paint (int w, char *s, int len, unsigned attr);
 static void the_block (int w, int row, int col);
 static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
+static void the_blit (void);
+static void the_blit (void);
 static void the_reveal (int skip);
 static int the_read (int block);
 
@@ -276,7 +295,7 @@ static void the_style (unsigned attr)
 	}
 	if (st != cur_style)
 	{
-		SetSoftStyle (rp, st, softmask);
+		SetSoftStyle (&orp, st, softmask);
 		cur_style = st;
 	}
 	ink = (attr & TS_ATTR_REV) ? 0 : 1;
@@ -284,15 +303,15 @@ static void the_style (unsigned attr)
 	{
 		if (attr & TS_ATTR_REV)
 		{
-			SetAPen (rp, 0);
-			SetBPen (rp, 1);
+			SetAPen (&orp, 0);
+			SetBPen (&orp, 1);
 		}
 		else
 		{
-			SetAPen (rp, 1);
-			SetBPen (rp, 0);
+			SetAPen (&orp, 1);
+			SetBPen (&orp, 0);
 		}
-		SetDrMd (rp, JAM2);
+		SetDrMd (&orp, JAM2);
 		cur_ink = ink;
 	}
 }
@@ -330,8 +349,26 @@ static void paint (int w, char *s, int len, unsigned attr)
 	}
 	while (len > 0)
 	{
+		if (s[0] == '\b')		/* waddstr's control set: a */
+		{				/* cursor move, never a glyph */
+			if (wcol[w] > 0)	/* (the prompts' "N\b" trick: */
+			{			/* the cursor sits ON the N) */
+				wcol[w]--;
+			}
+			s++;
+			len--;
+			continue;
+		}
+		if (s[0] == '\r')
+		{
+			wcol[w] = 0;
+			s++;
+			len--;
+			continue;
+		}
 		run = 0;
-		while (run < len && s[run] != '\n')
+		while (run < len && s[run] != '\n' && s[run] != '\b'
+			&& s[run] != '\r')
 		{
 			run++;
 		}
@@ -358,13 +395,13 @@ static void paint (int w, char *s, int len, unsigned attr)
 			x = (long) (wcol[w] * the_font->tf_XSize);
 			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
 				+ the_font->tf_Baseline);
-			Move (rp, x, y);
-			Text (rp, s, (long) seg);
+			Move (&orp, x, y);
+			Text (&orp, s, (long) seg);
 			wcol[w] += seg;
 		}
 		s += run;
 		len -= run;
-		if (len > 0)				/* s[0] == '\n' */
+		if (len > 0 && s[0] == '\n')	/* the row advance */
 		{
 			wrow[w]++;			/* waddstr's row advance */
 			wcol[w] = 0;
@@ -391,11 +428,11 @@ static void the_block (int w, int row, int col)
 
 	x = (long) (col * the_font->tf_XSize);
 	y = (long) ((rorg[w] + row) * the_font->tf_YSize);
-	SetDrMd (rp, COMPLEMENT);
-	RectFill (rp, x, y,
+	SetDrMd (&orp, COMPLEMENT);
+	RectFill (&orp, x, y,
 		x + the_font->tf_XSize - 1,
 		y + the_font->tf_YSize - 1);
-	SetDrMd (rp, JAM2);
+	SetDrMd (&orp, JAM2);
 }
 /* #######################################################################
  * static void draw_cursor (void)
@@ -580,21 +617,64 @@ void ts_term_init (void)
 	{
 		the_fatal ("OpenWindow");
 	}
-	rp = the_window->RPort;
+	rp = the_window->RPort;		/* the BLIT target only - all
+					 * drawing goes to &orp (the
+					 * backing bitmap below) */
 
 	the_font = OpenFont (&topaz);
 	if (the_font == NULL)
 	{
 		the_fatal ("OpenFont (topaz 8)");
 	}
-	SetFont (rp, the_font);
-	softmask = AskSoftStyle (rp);
+
+	/* THE BACKING BITMAP (the virtual-screen model): all drawing
+	 * lands on this layer-less rastport - the intermediate states
+	 * (a clrtoeol's blank before the repaint - the ruler's
+	 * per-keystroke flash) never reach the display, and the
+	 * per-call layer locking of the window rastport (the slow
+	 * path on a 7MHz 68000) disappears. The physical window
+	 * receives ONE BltBitMapRastPort per flush - the
+	 * wnoutrefresh/doupdate contract. V36 primitives only:
+	 * InitBitMap/AllocRaster, not the V39 AllocBitMap. Re-runnable
+	 * (ts_term_recover): the old plane is freed first. */
+	if (obm != NULL)
+	{
+		if (obm->Planes[0] != NULL)
+		{
+			FreeRaster (obm->Planes[0], obm_w, obm_h);
+		}
+		FreeMem (obm, (long) sizeof (struct BitMap));
+		obm = NULL;
+	}
+	obm = (struct BitMap *) AllocMem ((long) sizeof (struct BitMap),
+		MEMF_CLEAR);
+	if (obm == NULL)
+	{
+		the_fatal ("out of memory (the backing bitmap)");
+	}
+	InitBitMap (obm, 1, the_window->Width, the_window->Height);
+	obm_w = the_window->Width;		/* FreeRaster's exact sizes */
+	obm_h = the_window->Height;
+	obm->Planes[0] = AllocRaster (the_window->Width,
+		the_window->Height);
+	if (obm->Planes[0] == NULL)
+	{
+		the_fatal ("out of memory (the backing raster)");
+	}
+	InitRastPort (&orp);
+	orp.BitMap = obm;
+	SetFont (&orp, the_font);
+	softmask = AskSoftStyle (&orp);
 	cur_style = 0xFFFFFFFF;			/* force the first set */
 	cur_ink = 0xFFFFFFFF;
 
 	the_geometry ();
-	RectFill (rp, 0, 0, (long) the_window->Width - 1,
+	SetAPen (&orp, 0);
+	SetDrMd (&orp, JAM1);
+	RectFill (&orp, 0, 0, (long) the_window->Width - 1,
 		(long) the_window->Height - 1);	/* a blank board */
+	SetDrMd (&orp, JAM2);
+	cur_ink = 0xFFFFFFFF;
 	term_ok = 1;
 }
 /* #######################################################################
@@ -642,6 +722,17 @@ void ts_term_done (void)
 			}
 			dirty[w] = 0;
 		}
+	}
+	/* The backing bitmap goes before the window (the remembered
+	 * sizes serve FreeRaster's demand for the exact w/h). */
+	if (obm != NULL)
+	{
+		if (obm->Planes[0] != NULL)
+		{
+			FreeRaster (obm->Planes[0], obm_w, obm_h);
+		}
+		FreeMem (obm, (long) sizeof (struct BitMap));
+		obm = NULL;
 	}
 	if (the_window != NULL)
 	{
@@ -841,12 +932,12 @@ void ts_clrtoeol (int w)
 		}
 	}
 	y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize);
-	SetAPen (rp, 0);
-	SetDrMd (rp, JAM1);
-	RectFill (rp, (long) (wcol[w] * the_font->tf_XSize), y,
+	SetAPen (&orp, 0);
+	SetDrMd (&orp, JAM1);
+	RectFill (&orp, (long) (wcol[w] * the_font->tf_XSize), y,
 		(long) the_window->Width - 1,
 		y + the_font->tf_YSize - 1);
-	SetDrMd (rp, JAM2);
+	SetDrMd (&orp, JAM2);
 	cur_ink = 0xFFFFFFFF;			/* the pens were touched */
 }
 /* #######################################################################
@@ -897,10 +988,10 @@ void ts_erase (int w)
 	}
 	y1 = (long) (rorg[w] * the_font->tf_YSize);
 	y2 = y1 + (long) (rows * the_font->tf_YSize) - 1;
-	SetAPen (rp, 0);
-	SetDrMd (rp, JAM1);
-	RectFill (rp, 0, y1, (long) the_window->Width - 1, y2);
-	SetDrMd (rp, JAM2);
+	SetAPen (&orp, 0);
+	SetDrMd (&orp, JAM1);
+	RectFill (&orp, 0, y1, (long) the_window->Width - 1, y2);
+	SetDrMd (&orp, JAM2);
 	cur_ink = 0xFFFFFFFF;
 }
 /* #######################################################################
@@ -951,6 +1042,28 @@ void ts_rule (int w, unsigned attr)
  * ####################################################################### */
 void ts_copy_bg (void)
 {
+}
+/* #######################################################################
+ * static void the_blit (void)
+ * purpose:
+ *     The ONE physical update: copy the backing bitmap to the
+ *     window - the doupdate half of the wnoutrefresh/doupdate
+ *     contract. One blitter copy per flush (~20K on a stock
+ *     A500, sub-frame).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+static void the_blit (void)
+{
+	if (!term_ok || obm == NULL)
+	{
+		return;
+	}
+	BltBitMapRastPort (obm, 0, 0, rp, 0, 0,
+		(long) the_window->Width, (long) the_window->Height,
+		0xC0);
 }
 /* #######################################################################
  * void ts_touch (int w) / static void the_reveal (int skip)
@@ -1023,12 +1136,12 @@ static void the_reveal (int skip)
 				}
 				cursor_covered (w, row, c1, c1 + len);
 				the_style (attr);
-				Move (rp,
+				Move (&orp,
 				      (long) (c1 * the_font->tf_XSize),
 				      (long) ((rorg[w] + row)
 					* the_font->tf_YSize
 					+ the_font->tf_Baseline));
-				Text (rp, buf, (long) len);
+				Text (&orp, buf, (long) len);
 				c1 += len;
 			}
 		}
@@ -1058,10 +1171,13 @@ void ts_flush (void)
 						 * ts_update(EDIT) already
 						 * fired it */
 	draw_cursor ();
+	the_blit ();				/* the ONE physical update */
 }
 void ts_refresh (int w)
 {
 	draw_cursor ();
+	the_blit ();				/* an editing surface: the
+						 * echo shows at once */
 }
 /* #######################################################################
  * void ts_scroll_ok (int w, int on) / ts_delete_line (int w) /
@@ -1227,6 +1343,8 @@ int ts_read_key (int w)
 	{
 		return (-1);
 	}
+	the_blit ();			/* wgetch's refresh: the screen
+					 * is current before blocking */
 	if (npush > 0)
 	{
 		return (pushed[--npush]);
@@ -1297,6 +1415,8 @@ void ts_cursor_visible (int on)
 						 * flush ran while the flag
 						 * was still clear, exactly
 						 * the curses timing) */
+		the_blit ();			/* and out - the cycle's
+						 * physical update */
 	}
 	else
 	{

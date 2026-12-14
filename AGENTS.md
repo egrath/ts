@@ -317,6 +317,48 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round four (the maintainer's
+  hardware findings: a rectangle glyph after "Abandon (Y/N)? N";
+  and the flicker/slow updates, worst in the ruler area).
+  BUG 1, THE \b GLYPH: the prompts' "N\b" trick (the wording
+  round: the cursor sits ON the default answer's N) - curses'
+  waddstr treats \b as a CURSOR MOVE, never a glyph; paint()
+  rendered every byte as a cell, and topaz's 0x08 is the
+  rectangle. THE FIX: paint() speaks waddstr's control set -
+  \b moves the tracked column left (clamped), \r returns to
+  column 0, \n already advanced; no glyph, no shadow record.
+  BUG 2, THE ARCHITECTURE GAP named precisely: the backend
+  painted DIRECTLY to the physical screen, so every
+  intermediate state showed - the ruler's per-keystroke repaint
+  sequence is clrtoeol (THE ROW BLANKS) then the 80 per-cell
+  redraws, and when the blank and the redraw land in different
+  frames the row flashes; curses hides this in the virtual
+  screen + doupdate's diff. AND the per-cell Text() calls each
+  paid the window LAYER's locking/clipping - hundreds per
+  keystroke on a 7MHz 68000. THE FIX, the maintainer's own
+  instinct (double-buffering): THE BACKING BITMAP - one
+  offscreen plane (depth 1), a LAYER-LESS RastPort, ALL
+  drawing retargeted there (the_style/paint/the_block/
+  clrtoeol/erase/the_reveal/blank fill), the physical window
+  receiving exactly ONE BltBitMapRastPort per flush - the
+  wnoutrefresh/doupdate contract in Amiga form: update = the
+  reveal (queue), flush/refresh = the cursor draw + the blit,
+  visible(1) = the draw + the blit (the cycle's true end),
+  read_key = the blit before blocking (wgetch's refresh
+  contract). Flicker dies BY CONSTRUCTION (the intermediate
+  blanks never reach the display) and the per-call layer
+  overhead disappears (the layer-less rastport is the bare
+  glyph copy). V36 primitives only: InitBitMap + AllocRaster
+  (NOT the V39 AllocBitMap); the exact w/h remembered for
+  FreeRaster; freed before the window in the teardown; the
+  re-init path frees first (ts_term_recover). VERIFIED:
+  Makefile.amiga + amigacheck zero-warning (both binaries hunk
+  executables), cc/gcc-16/wcc + smoke 8/8 (io_amiga.c only -
+  zero core edits). NEXT HARDWARE PASS: no rectangle after the
+  Y/N prompts (the cursor on the N); the ruler and the whole
+  screen smooth per keystroke - no blank flashes, visibly
+  faster.
+
 - 2026-12-14 — THE AMIGA BACKEND, round three (the maintainer's
   hardware findings: the prompt cursor stuck at the prompt's
   first cell - the "R" of "Right margin [0]: " - and the

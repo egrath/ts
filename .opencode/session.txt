@@ -2801,3 +2801,28 @@ VERIFIED: Makefile.amiga + amigacheck zero-warning, the other gates +
 smoke 8/8 (io_amiga.c only - zero core edits). NEXT: the hardware
 pass - the cursor after the prompt text + following the echo; the
 prompt vanishing on ENTER with the edit row restored.
+
+== 2026-12-14 - the Amiga backend, round four: the \b glyph + the backing bitmap ==
+
+The maintainer's findings: (1) a rectangle glyph after "Abandon (Y/N)?
+N" - the "N\b" trick's backspace byte: curses' waddstr treats \b as a
+cursor move, never a glyph; paint() rendered it as a cell (topaz 0x08
+= the rectangle). FIX: paint() speaks waddstr's control set (\b
+moves left clamped, \r to col 0, \n already advanced - no glyph, no
+shadow record; the cursor lands ON the N as intended). (2) The
+flicker/slow updates: the backend painted DIRECTLY to the physical
+screen - the ruler's per-keystroke sequence is clrtoel (the row
+BLANKS) then 80 per-cell redraws: the blank and the redraw in
+different frames = the flash; plus every per-cell Text() paid the
+window layer's locking. FIX (the maintainer's instinct,
+double-buffering): the BACKING BITMAP - one offscreen depth-1 plane
++ a LAYER-LESS RastPort, all drawing retargeted there, the physical
+window receiving ONE BltBitMapRastPort per flush (update=reveal-queue,
+flush/refresh=cursor+blit, visible(1)=draw+blit, read_key=blit before
+blocking - wgetch's refresh contract). Flicker dies by construction;
+the per-call layer overhead disappears. V36 primitives only
+(InitBitMap/AllocRaster, not the V39 AllocBitMap); the exact w/h
+remembered for FreeRaster; freed before the window; re-init safe.
+VERIFIED: Makefile.amiga + amigacheck zero-warning, the other gates +
+smoke 8/8 (io_amiga.c only). NEXT: the hardware pass - no rectangle,
+a smooth fast screen.
