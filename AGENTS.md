@@ -318,6 +318,36 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round ten: THE RUN COLLECTOR
+  (the maintainer's report: a 211-line C file scrolls down in
+  200-300ms felt, up-scroll "snappier" ~100ms). THE DECODE: the
+  per-cell paint - a full-page repaint is ~1760 single-character
+  Text() calls (the curses design: the core's dsp_line paints
+  ts_addch per cell), each paying the graphics-library call
+  overhead (~1-2k cycles on the 14MHz EC020): 2-3.5M cycles =
+  150-250ms - THE FELT NUMBERS, exactly. The blit (~5-10ms) and
+  the walks (ms) are noise. THE FIX, the round-four deferred
+  lever: THE RUN COLLECTOR - consecutive same-attribute cells at
+  contiguous columns accumulate into a pending run; ONE Move+Text
+  per run at the flush points (the blit's head, the cursor block,
+  the clears, the reveal, the read; the control ops \b/\r/\n
+  flush too - a moved cursor means the run's cells stopped being
+  contiguous; the row-clip guard bounds the shadow). A C-file
+  line = 1-2 runs; a full-page scroll drops from ~1760 graphics
+  calls to ~25-50 (~30x) - the scroll into the 10-20ms range,
+  held-key scrolling rolling at the WaitTOF-synced 50Hz. The
+  shadow record + the cursor-covering report happen at APPEND
+  time: the reveal's and the ghost-guard's semantics unchanged.
+  The up/down asymmetry: expected to be a residue of the paint
+  cost (both directions paint the same); re-measure after - a
+  surviving asymmetry gets the vblank-quantized profiler. ALSO
+  PARKED (the maintainer): the German-keyboard AltGr layers - see
+  the Known issues entry. VERIFIED: Makefile.amiga + amigacheck
+  zero-warning (both binaries hunk executables), cc/gcc-16/wcc/
+  mingw + smoke 8/8 (io_amiga.c only). NEXT HARDWARE PASS: the
+  211-line C file, scrolling down and up - expect instant lines
+  and a smooth 50Hz roll.
+
 - 2026-12-14 — THE AMIGA BACKEND, round nine: THE CONTEXT ESCAPE
   (the maintainer's question: "should we execute ^U before every
   menu function? If the user is in a function - like the help -
@@ -3056,6 +3086,24 @@ cursor clamps at the marker start and nothing can be written behind it.
   guards it (screen-stream check — the saved file alone hid the bug).
 
 ## Known issues / notes (not yet fixed)
+
+- **Amiga: the national-keyboard AltGr/shift layers are untested on
+  real hardware** (parked, the maintainer's call): the German
+  keymap's AltGr-digit layer delivers the ISO-8859-1 glyphs
+  (AltGr-7 = 0xBE = ¾, not the PC-world '{'; the sweep data:
+  07/8020->be, 08/8020->b7, 09/8020->ab, 0a/8020->bb) and micro
+  emacs's `{` behavior is its own editor-defined translation layer.
+  Under the 7-bit ruling (the maintainer: "we just support ASCII
+  7-bit, everything else is completely out of scope") the open
+  design choice is whether the backend defines its own AltGr-digit
+  layer (PC-style `@ | ~ { [ ] }`) or follows the keymap; also
+  pending: a high-bit filter (the ≥0x80 MapRawKey results currently
+  INSERT into the 7-bit buffer as invisible bytes instead of getting
+  the unknown-key treatment) and the "warning: unknown key command"
+  report for Shift-3 (the sweep's § path should have inserted - one
+  more probe datum needed). FS-UAE's German keymap handling is also
+  suspect - test on real hardware first. The instrument:
+  tests/amigaprobe.c's key sweep.
 
 - **DOS saves are not atomic**: the temp+rename protection is
   UNIX-only (the FAT 8.3 filename rules reject the temp name - see

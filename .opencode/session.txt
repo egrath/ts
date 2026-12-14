@@ -2959,3 +2959,25 @@ the ^K-L flows at the main loop (previously the help ate the ^K and
 the L typed INTO the file). VERIFIED: zero-warning builds +
 amigacheck + cc + smoke 8/8 (io_amiga.c only, the branch's round
 two). ON amigamenu; the merge after the pass.
+
+== 2026-12-14 - the Amiga backend, round ten: the run collector ==
+
+The maintainer's report: a 211-line C file scrolls down in 200-300ms
+felt (up ~100ms). DECODE: the per-cell paint - a full-page repaint =
+~1760 single-character Text() calls (the core's dsp_line paints
+ts_addch per cell, the curses design), each ~1-2k cycles of
+graphics-library overhead on the 14MHz EC020 = 2-3.5M cycles =
+150-250ms - the felt numbers exactly. FIX (the round-four deferred
+lever): the RUN COLLECTOR - consecutive same-attr cells at contiguous
+columns accumulate into a pending run; ONE Move+Text per run at the
+flush points (the blit's head, the cursor block, the clears, the
+reveal, the read; \b/\r/\n flush too - a moved cursor ends the run's
+contiguity; the row-clip guard bounds the shadow). A C-file line = 1-2
+runs; a full-page scroll: ~1760 calls -> ~25-50 (~30x) = the 10-20ms
+range; held-key scrolling rolls at the WaitTOF-synced 50Hz. The
+shadow + cursor_covered at APPEND time: the reveal's and ghost-guard's
+semantics unchanged. The parked item: the German-keyboard AltGr layers
+(see Known issues; the maintainer tests on real hardware first - FS-UAE's
+keymap is suspect too). VERIFIED: Makefile.amiga + amigacheck
+zero-warning, cc/gcc-16/wcc/mingw + smoke 8/8 (io_amiga.c only).
+NEXT: the 211-line C file on the A1200 - instant lines, smooth roll.

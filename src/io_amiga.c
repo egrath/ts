@@ -154,15 +154,30 @@ static int the_context = CTX_MAIN;
  * equivalent of curses' touched-window re-blit: the core's
  * prompt() touches the edit window so the edit text re-covers
  * the prompt row when the prompt ends. */
+static int	blit_y1 = 0x7FFFFFFF;
+static int	blit_y2 = -1;			/* empty until a draw */
 static char	*shadow_c[TS_WIN_COUNT];	/* the chars (' ') */
 static unsigned *shadow_a[TS_WIN_COUNT];	/* the attrs (NORMAL) */
 static int	dirty[TS_WIN_COUNT];		/* ts_touch armed it */
 static int	wrows[TS_WIN_COUNT];		/* the region's rows */
-/* The touched pixel rows since the last actual blit - the dirty
- * band the blit copies (a keystroke touches 1-3 rows, ~20x less
- * than the full window). */
-static int	blit_y1 = 0x7FFFFFFF;
-static int	blit_y2 = -1;			/* empty until a draw */
+/* THE RUN COLLECTOR: the core paints CELL BY CELL (the curses
+ * design - ts_addch per character); a full-page repaint is ~1700
+ * single-character Text() calls, each paying the graphics-library
+ * call overhead - the 200-300ms scroll. The collector batches
+ * consecutive same-attribute cells at contiguous columns into a
+ * pending run and issues ONE Text() per run at the flush points -
+ * a C-file line becomes 1-2 runs instead of 40-80 calls (~30x
+ * fewer graphics calls per scroll). The shadow record and the
+ * cursor-covering report happen at APPEND time (the semantics of
+ * the reveal and the ghost-block guard are unchanged); the
+ * graphics draw happens at the flush. */
+static char	pend_buf[160];			/* the run's bytes */
+static unsigned	pend_attr;			/* its attribute */
+static int	pend_n;				/* the byte count */
+static int	pend_w;				/* the window */
+static int	pend_row;			/* the start cell */
+static int	pend_col;
+static int	pend_live = 0;			/* a run is pending */
 
 /* The input surface: the backend's own KEY FIFO. The pump drains
  * the IDCMP port wholesale - key-ups are replied and DISCARDED
@@ -279,6 +294,7 @@ static void the_fatal (char *why);
 static void the_geometry (void);
 static void the_style (unsigned attr);
 static void paint (int w, char *s, int len, unsigned attr);
+static void run_flush (void);
 static void the_block (int w, int row, int col);
 static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
@@ -557,12 +573,75 @@ static void the_style (unsigned attr)
  *     ts_flush pair has nothing to batch (the cursor is the only
  *     deferred part, drawn at flush).
  * ####################################################################### */
+/* #######################################################################
+ * static void run_flush (void)
+ * purpose:
+ *     Draw the pending run (ONE Move+Text for the whole batch of
+ *     collected cells) and arm its dirty band. Called at every
+ *     non-contiguous moment and every visible point: the blit,
+ *     the cursor block, the clears, the reveal, the read.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The shadow record and the cursor-covering report already
+ *     happened at APPEND time (see paint) - the flush is the
+ *     graphics draw only.
+ * ####################################################################### */
+static void run_flush (void)
+{
+	long	x;
+	long	y;
+
+	if (!pend_live)
+	{
+		return;
+	}
+	pend_live = 0;
+	if (!term_ok || pend_n == 0)
+	{
+		return;
+	}
+	the_style (pend_attr);
+	the_touch_rows ((rorg[pend_w] + pend_row) * the_font->tf_YSize,
+		(rorg[pend_w] + pend_row) * the_font->tf_YSize
+		+ the_font->tf_YSize - 1);
+	x = (long) (pend_col * the_font->tf_XSize);
+	y = (long) ((rorg[pend_w] + pend_row) * the_font->tf_YSize
+		+ the_font->tf_Baseline);
+	Move (&orp, x, y);
+	Text (&orp, pend_buf, (long) pend_n);
+}
+/* #######################################################################
+ * static void paint (int w, char *s, int len, unsigned attr)
+ * purpose:
+ *     Draw a run of cells: split at newline bytes exactly as
+ *     curses' waddstr does (the '\n' advances the row), clip at
+ *     the width - and COLLECT the cells into the pending run
+ *     instead of drawing each one (see the state block): the
+ *     graphics draw happens at the flush points.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the ts_win window.
+ *     char *s: the bytes.
+ *     int len: how many.
+ *     unsigned attr: the TS_ATTR_* bits for THIS run.
+ * notes:
+ *     The waddstr control set: '\n' advances the row (after
+ *     flushing the run - it belongs to the old row), '\b' moves
+ *     the tracked column left, '\r' returns to column 0 - all
+ *     three flush the pending run (a moved cursor means the run's
+ *     cells are no longer contiguous). A paint that would write
+ *     past the region's row count is dropped (the row-clip guard:
+ *     the shadow's allocation must never be exceeded).
+ * ####################################################################### */
 static void paint (int w, char *s, int len, unsigned attr)
 {
 	int	run;
 	int	seg;
-	long	x;
-	long	y;
+	int	i;
 
 	if (!term_ok)
 	{
@@ -572,6 +651,9 @@ static void paint (int w, char *s, int len, unsigned attr)
 	{
 		if (s[0] == '\b')		/* waddstr's control set: a */
 		{				/* cursor move, never a glyph */
+			run_flush ();		/* a moved cursor: the run's
+						 * cells stop being
+						 * contiguous */
 			if (wcol[w] > 0)	/* (the prompts' "N\b" trick: */
 			{			/* the cursor sits ON the N) */
 				wcol[w]--;
@@ -582,6 +664,7 @@ static void paint (int w, char *s, int len, unsigned attr)
 		}
 		if (s[0] == '\r')
 		{
+			run_flush ();
 			wcol[w] = 0;
 			s++;
 			len--;
@@ -598,35 +681,51 @@ static void paint (int w, char *s, int len, unsigned attr)
 		{
 			seg = TS_COLS - wcol[w];	/* clip at the edge */
 		}
-		if (seg > 0)
+		if (seg > 0 && wrow[w] < wrows[w])	/* the row-clip guard:
+							 * the shadow's
+							 * allocation must
+							 * never be exceeded */
 		{
-			int	i;
-
-			the_style (attr);
+			/* THE COLLECTOR: a contiguous, same-attr append
+			 * extends the pending run; anything else flushes
+			 * it first and starts a new one. */
+			if (pend_live && (pend_w != w || pend_row != wrow[w]
+				|| pend_attr != attr
+				|| pend_col + pend_n != wcol[w]))
+			{
+				run_flush ();
+			}
+			if (!pend_live)
+			{
+				pend_w = w;
+				pend_row = wrow[w];
+				pend_col = wcol[w];
+				pend_attr = attr;
+				pend_n = 0;
+				pend_live = 1;
+			}
 			cursor_covered (w, wrow[w], wcol[w], wcol[w] + seg);
-			/* The cell shadow record (the ts_touch reveal's
-			 * source - see the state block). */
 			for (i = 0; i < seg; i++)
 			{
+				pend_buf[pend_n + i] = s[i];
+				/* The cell shadow record (the ts_touch
+				 * reveal's source) - at APPEND time:
+				 * the shadow is current before any
+				 * draw. */
 				shadow_c[w][wrow[w] * TS_COLS + wcol[w] + i]
 					= s[i];
 				shadow_a[w][wrow[w] * TS_COLS + wcol[w] + i]
 					= attr;
 			}
-			x = (long) (wcol[w] * the_font->tf_XSize);
-			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
-				+ the_font->tf_Baseline);
-			the_touch_rows (y - the_font->tf_Baseline,
-				y - the_font->tf_Baseline
-				+ the_font->tf_YSize - 1);
-			Move (&orp, x, y);
-			Text (&orp, s, (long) seg);
+			pend_n += seg;
 			wcol[w] += seg;
 		}
 		s += run;
 		len -= run;
 		if (len > 0 && s[0] == '\n')	/* the row advance */
 		{
+			run_flush ();			/* the run belongs to
+							 * the old row */
 			wrow[w]++;			/* waddstr's row advance */
 			wcol[w] = 0;
 			s++;
@@ -650,6 +749,8 @@ static void the_block (int w, int row, int col)
 	long	x;
 	long	y;
 
+	run_flush ();			/* the cursor's cell may sit in
+					 * a pending run */
 	/* The edge clamps: the tracked column can stand one PAST the
 	 * last cell (a paint that ran to the row's end); a RectFill
 	 * there on the layer-less offscreen would write PAST the
@@ -1160,6 +1261,7 @@ void ts_clrtoeol (int w)
 {
 	long	y;
 
+	run_flush ();			/* the cleared row's run goes first */
 	if (!term_ok)
 	{
 		return;
@@ -1201,6 +1303,7 @@ void ts_erase (int w)
 	long	y1;
 	long	y2;
 
+	run_flush ();
 	if (!term_ok)
 	{
 		return;
@@ -1347,6 +1450,7 @@ static void the_touch_rows (int y1, int y2)
  * ####################################################################### */
 static void the_blit (int sync)
 {
+	run_flush ();			/* the pending run draws first */
 	if (!term_ok || obm == NULL)
 	{
 		return;
@@ -1414,6 +1518,7 @@ static void the_reveal (int skip)
 	int	i;
 	unsigned attr;
 
+	run_flush ();			/* the reveal draws fresh runs */
 	if (!term_ok)
 	{
 		return;
