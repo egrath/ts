@@ -5,8 +5,10 @@
  *     surface from ts.h, rendered on ONE custom Intuition screen.
  *     The five ts_win windows are cell regions of one borderless
  *     window's RastPort (the curses model - the prompt overlaps
- *     the edit display's first row and the core's repaints reveal
- *     it, no overlay machinery needed); attributes ride the V36
+ *     the edit display's first row; the touched-window REVEAL
+ *     restores the edit row when a prompt ends, from the
+ *     per-window CELL SHADOW the paints record); attributes ride
+ *     the V36
  *     SOFT STYLES (SetSoftStyle: FSF_BOLD = the classic overprint,
  *     FSF_UNDERLINED = under the baseline; reverse = a pen swap);
  *     input is the documented IDCMP_RAWKEY + MapRawKey() pair, the
@@ -97,20 +99,32 @@ static unsigned wattr[TS_WIN_COUNT];
 static unsigned long softmask;		/* the style bits this font allows */
 static int curvis = 1;			/* the cursor visibility flag */
 static int term_ok = 0;			/* the init succeeded */
-/* The LOGICAL cursor - the core's last ts_set_cursor, separate
- * from the paint-tracking state (the paints advance wrow/wcol
- * everywhere; the cursor belongs where the core put it). The
- * drawn bookkeeping makes the undraw exact: a cursor block that
- * a paint covered must never be complemented back (that would
- * invert a normal cell). */
-static int cwin = TS_WIN_EDIT;		/* the cursor's window */
-static int crow = 0;
-static int ccol = 0;
+/* The cursor's owner window - the core's last ts_set_cursor (the
+ * curses "which window's cursor refreshes place" discipline: the
+ * display cycle ends with the edit window, a prompt with the
+ * prompt). The POSITION is the window's tracked cursor - the
+ * same state the paints advance (curses' one-per-window cursor);
+ * the prompt's echo moves it, display() sets it explicitly. */
+static int cwin = TS_WIN_EDIT;
+/* The drawn bookkeeping makes the undraw exact: a cursor block
+ * that a paint covered must never be complemented back (that
+ * would invert a normal cell). */
 static int drawn = 0;			/* a cursor block is up */
 static int dwin;			/* where it was drawn */
 static int drow;
 static int dcol;
 static int painted_over = 0;		/* a paint covered it */
+/* The per-window CELL SHADOW: what each window last painted on
+ * its region (chars + attrs). ts_touch(w) marks a window dirty;
+ * the reveal at the next ts_update of another window (VMS's
+ * rule) repaints the region from the shadow - the backend's
+ * equivalent of curses' touched-window re-blit: the core's
+ * prompt() touches the edit window so the edit text re-covers
+ * the prompt row when the prompt ends. */
+static char	*shadow_c[TS_WIN_COUNT];	/* the chars (' ') */
+static unsigned *shadow_a[TS_WIN_COUNT];	/* the attrs (NORMAL) */
+static int	dirty[TS_WIN_COUNT];		/* ts_touch armed it */
+static int	wrows[TS_WIN_COUNT];		/* the region's rows */
 
 /* The input buffers: the pushback LIFO (the ULTRIX/VMS pattern)
  * and the MapRawKey leftover (a dead-key or Alt combo can map to
@@ -131,6 +145,7 @@ static void paint (int w, char *s, int len, unsigned attr);
 static void the_block (int w, int row, int col);
 static void cursor_covered (int w, int row, int col1, int col2);
 static void draw_cursor (void);
+static void the_reveal (int skip);
 static int the_read (int block);
 
 /* #######################################################################
@@ -165,6 +180,9 @@ static void the_fatal (char *why)
  * ####################################################################### */
 static void the_geometry (void)
 {
+	int	w;
+	int	cells;
+
 	TS_COLS = the_window->Width / the_font->tf_XSize;
 	TS_LINES = the_window->Height / the_font->tf_YSize;
 	editlines = TS_LINES - helplines - 2;	/* status line + ruler */
@@ -185,6 +203,43 @@ static void the_geometry (void)
 	wattr[TS_WIN_RULER] = TS_ATTR_NORMAL;
 	wattr[TS_WIN_EDIT] = TS_ATTR_NORMAL;
 	wattr[TS_WIN_PROMPT] = TS_ATTR_NORMAL;
+
+	/* The cell shadows (see the state block): one row for the
+	 * single-row regions, editlines for the edit window. The
+	 * re-init path frees the old pair first. */
+	wrows[TS_WIN_STATUS] = 1;
+	wrows[TS_WIN_RULER] = 1;
+	wrows[TS_WIN_EDIT] = editlines;
+	wrows[TS_WIN_PROMPT] = 1;
+	wrows[TS_WIN_HELP] = 0;		/* never created, never shadowed */
+	for (w = 0; w < TS_WIN_COUNT; w++)
+	{
+		if (shadow_c[w] != NULL)
+		{
+			free (shadow_c[w]);
+			shadow_c[w] = NULL;
+		}
+		if (shadow_a[w] != NULL)
+		{
+			free (shadow_a[w]);
+			shadow_a[w] = NULL;
+		}
+		dirty[w] = 0;
+		cells = wrows[w] * TS_COLS;
+		if (cells <= 0)
+		{
+			continue;
+		}
+		shadow_c[w] = (char *) malloc ((size_t) cells);
+		shadow_a[w] = (unsigned *) malloc ((size_t) cells
+			* sizeof (unsigned));
+		if (shadow_c[w] == NULL || shadow_a[w] == NULL)
+		{
+			the_fatal ("out of memory (the cell shadow)");
+		}
+		memset (shadow_c[w], ' ', (size_t) cells);
+		memset (shadow_a[w], 0, (size_t) cells * sizeof (unsigned));
+	}
 }
 /* #######################################################################
  * static void the_style (unsigned attr)
@@ -287,8 +342,19 @@ static void paint (int w, char *s, int len, unsigned attr)
 		}
 		if (seg > 0)
 		{
+			int	i;
+
 			the_style (attr);
 			cursor_covered (w, wrow[w], wcol[w], wcol[w] + seg);
+			/* The cell shadow record (the ts_touch reveal's
+			 * source - see the state block). */
+			for (i = 0; i < seg; i++)
+			{
+				shadow_c[w][wrow[w] * TS_COLS + wcol[w] + i]
+					= s[i];
+				shadow_a[w][wrow[w] * TS_COLS + wcol[w] + i]
+					= attr;
+			}
 			x = (long) (wcol[w] * the_font->tf_XSize);
 			y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize
 				+ the_font->tf_Baseline);
@@ -348,6 +414,8 @@ static void the_block (int w, int row, int col)
  *     ts_refresh of an editing surface and ts_cursor_visible(1)
  *     after a display cycle (the cycle ends with visible(1) AFTER
  *     the flush, so drawing at flush time never sees the flag).
+ *     The POSITION is the tracked window cursor - curses' one-
+ *     per-window cursor, advanced by every paint.
  *     No undraw bookkeeping beyond painted_over: a paint that
  *     covers the drawn cell consumes the block.
  * ####################################################################### */
@@ -359,7 +427,7 @@ static void draw_cursor (void)
 	}
 	if (drawn)
 	{
-		if (dwin == cwin && drow == crow && dcol == ccol)
+		if (dwin == cwin && drow == wrow[cwin] && dcol == wcol[cwin])
 		{
 			return;				/* already there */
 		}
@@ -373,10 +441,14 @@ static void draw_cursor (void)
 		}
 		drawn = 0;
 	}
-	the_block (cwin, crow, ccol);
+	/* The CURSES SEMANTICS: the cursor sits at the cursor-owning
+	 * window's tracked position - the same state the paints
+	 * advance (the prompt's echo moves it; display() sets it
+	 * explicitly before its flush). */
+	the_block (cwin, wrow[cwin], wcol[cwin]);
 	dwin = cwin;
-	drow = crow;
-	dcol = ccol;
+	drow = wrow[cwin];
+	dcol = wcol[cwin];
 	drawn = 1;
 }
 /* #######################################################################
@@ -553,6 +625,24 @@ void ts_term_layout (void)
 void ts_term_done (void)
 {
 	term_ok = 0;
+	{
+		int	w;
+
+		for (w = 0; w < TS_WIN_COUNT; w++)
+		{
+			if (shadow_c[w] != NULL)
+			{
+				free (shadow_c[w]);
+				shadow_c[w] = NULL;
+			}
+			if (shadow_a[w] != NULL)
+			{
+				free (shadow_a[w]);
+				shadow_a[w] = NULL;
+			}
+			dirty[w] = 0;
+		}
+	}
 	if (the_window != NULL)
 	{
 		CloseWindow (the_window);
@@ -647,11 +737,10 @@ void ts_set_cursor (int w, int row, int col)
 	}
 	wrow[w] = row;
 	wcol[w] = col;
-	/* The logical cursor - where the cursor block belongs when it
-	 * next materializes (the curses "hardware cursor" position). */
+	/* The cursor's owner - the curses "which window's cursor the
+	 * refreshes place" discipline: display() ends with the edit
+	 * window, a prompt with the prompt window. */
 	cwin = w;
-	crow = row;
-	ccol = col;
 }
 /* #######################################################################
  * void ts_attr_set (int w, unsigned attr) / ts_attr_on / ts_attr_off
@@ -741,6 +830,16 @@ void ts_clrtoeol (int w)
 		return;
 	}
 	cursor_covered (w, wrow[w], wcol[w], TS_COLS);
+	/* The shadow record: the cleared cells become blanks. */
+	{
+		int	i;
+
+		for (i = wcol[w]; i < TS_COLS; i++)
+		{
+			shadow_c[w][wrow[w] * TS_COLS + i] = ' ';
+			shadow_a[w][wrow[w] * TS_COLS + i] = TS_ATTR_NORMAL;
+		}
+	}
 	y = (long) ((rorg[w] + wrow[w]) * the_font->tf_YSize);
 	SetAPen (rp, 0);
 	SetDrMd (rp, JAM1);
@@ -784,6 +883,16 @@ void ts_erase (int w)
 		for (r = 0; r < rows; r++)
 		{
 			cursor_covered (w, r, 0, TS_COLS);
+			{
+				int	c;
+
+				for (c = 0; c < TS_COLS; c++)
+				{
+					shadow_c[w][r * TS_COLS + c] = ' ';
+					shadow_a[w][r * TS_COLS + c]
+						= TS_ATTR_NORMAL;
+				}
+			}
 		}
 	}
 	y1 = (long) (rorg[w] * the_font->tf_YSize);
@@ -828,10 +937,13 @@ void ts_rule (int w, unsigned attr)
 /* #######################################################################
  * void ts_copy_bg (void) / ts_touch (int w) / ts_update (int w)
  * purpose:
- *     The curses-quirk hooks, as no-ops: the single-window cell
- *     model needs no underlay copy (the prompt writes cells the
- *     core repaints over - exactly the curses timing) and no
- *     deferred batch (drawing is immediate).
+ *     The curses-quirk hooks: ts_copy_bg stays a no-op (the
+ *     prompt paints cells the reveal restores - exactly the
+ *     curses timing); ts_touch/the_reveal ARE the contract (see
+ *     the state block); ts_update/refresh draw the cursor at
+ *     the tracked position (the flicker-round contract).
+ *     Drawing is immediate on the SMART_REFRESH window - no
+ *     deferred batch exists.
  * returns:
  *     Nothing.
  * parameters:
@@ -840,11 +952,94 @@ void ts_rule (int w, unsigned attr)
 void ts_copy_bg (void)
 {
 }
+/* #######################################################################
+ * void ts_touch (int w) / static void the_reveal (int skip)
+ * purpose:
+ *     The curses touched-window contract, in shadow form: the
+ *     core's prompt() ends with ts_touch(TS_WIN_EDIT) - mark the
+ *     window's cells dirty; the reveal repaints the region from
+ *     the cell shadow at the next ts_update of any OTHER window
+ *     (VMS's rule - never the prompt itself, or a live prompt
+ *     would vanish mid-echo; prompt_st's exit calls status_line()
+ *     whose status update fires it at exactly the right moment).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     int w: the window to mark (ts_touch).
+ *     int skip: (the_reveal) a window never repainted (the live
+ *     prompt's own row).
+ * notes:
+ *     The repaint draws the shadow's attribute RUNS directly
+ *     (not through paint(): the reveal must not disturb the
+ *     tracked window cursors) - the block highlight, the bold
+ *     [EOF] marker and the underlined control characters all
+ *     restore faithfully. Idempotent by construction: the
+ *     shadow already holds what it repaints. The cursor_covered
+ *     reports make the reveal consume any cursor block it covers.
+ * ####################################################################### */
 void ts_touch (int w)
 {
+	if (w >= 0 && w < TS_WIN_COUNT)
+	{
+		dirty[w] = 1;
+	}
+}
+static void the_reveal (int skip)
+{
+	char	buf[128];		/* one attr run; TS_COLS is 80 */
+	int	w;
+	int	row;
+	int	c1;
+	int	len;
+	int	i;
+	unsigned attr;
+
+	if (!term_ok)
+	{
+		return;
+	}
+	for (w = 0; w < TS_WIN_COUNT; w++)
+	{
+		if (w == skip || !dirty[w] || shadow_c[w] == NULL)
+		{
+			continue;
+		}
+		dirty[w] = 0;
+		for (row = 0; row < wrows[w]; row++)
+		{
+			c1 = 0;
+			while (c1 < TS_COLS)
+			{
+				attr = shadow_a[w][row * TS_COLS + c1];
+				len = 0;
+				while (c1 + len < TS_COLS &&
+				       shadow_a[w][row * TS_COLS + c1 + len]
+					== attr)
+				{
+					buf[len] =
+					  shadow_c[w][row * TS_COLS + c1
+						+ len];
+					len++;
+				}
+				cursor_covered (w, row, c1, c1 + len);
+				the_style (attr);
+				Move (rp,
+				      (long) (c1 * the_font->tf_XSize),
+				      (long) ((rorg[w] + row)
+					* the_font->tf_YSize
+					+ the_font->tf_Baseline));
+				Text (rp, buf, (long) len);
+				c1 += len;
+			}
+		}
+	}
 }
 void ts_update (int w)
 {
+	if (w != TS_WIN_PROMPT)
+	{
+		the_reveal (TS_WIN_PROMPT);
+	}
 }
 /* #######################################################################
  * void ts_flush (void) / ts_refresh (int w)
@@ -859,6 +1054,9 @@ void ts_update (int w)
  * ####################################################################### */
 void ts_flush (void)
 {
+	the_reveal (TS_WIN_PROMPT);		/* the belt: display()'s
+						 * ts_update(EDIT) already
+						 * fired it */
 	draw_cursor ();
 }
 void ts_refresh (int w)

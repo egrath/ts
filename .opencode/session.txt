@@ -2777,3 +2777,27 @@ amigacheck zero-warning, both binaries hunk executables, the other
 gates + smoke 8/8 untouched (zero core edits this round). NEXT:
 the hardware pass - cursor follows everything, no ghost blocks on
 jumps, the screen drags.
+
+== 2026-12-14 - the Amiga backend, round three: the prompt cursor + the reveal ==
+
+The maintainer's findings: (1) the prompt cursor stuck at the prompt's
+first cell ("the R of Right margin [0]: "); (2) the finished prompt not
+clearing. DECODE 1: my round-two "logical cursor" was the wrong
+abstraction - curses has ONE per-window cursor (the state the paints
+advance; waddstr moves it, wrefresh places it) and the core RELIES on
+it (prompt_st never re-positions: the echo IS the cursor). FIX: draw
+at the cursor-owning window's TRACKED position (cwin from set_cursor +
+wrow/wcol); the undraw bookkeeping stays. DECODE 2: the ts_touch
+contract, stubbed out - curses' touched-window re-blit restores the
+edit row over the prompt; the flat Amiga window has no reveal, and
+^O-R leaves disp_mode at dnothing so nothing repaints. FIX: the
+per-window CELL SHADOW (paints record char+attr; clrtoeol/erase
+record blanks) + ts_touch marks dirty + THE REVEAL at the next
+ts_update of any other window (VMS's rule; never the prompt itself):
+attr runs drawn directly (the reveal must not disturb the tracked
+cursors), cursor_covered included. The timing: prompt_st's exit
+status_line() fires the reveal at exactly the moment the prompt ends.
+VERIFIED: Makefile.amiga + amigacheck zero-warning, the other gates +
+smoke 8/8 (io_amiga.c only - zero core edits). NEXT: the hardware
+pass - the cursor after the prompt text + following the echo; the
+prompt vanishing on ENTER with the edit row restored.

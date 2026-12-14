@@ -317,6 +317,46 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round three (the maintainer's
+  hardware findings: the prompt cursor stuck at the prompt's
+  first cell - the "R" of "Right margin [0]: " - and the
+  finished prompt not clearing). BUG 1: MY OWN round-two fix
+  was the wrong abstraction - the "logical cursor" (the last
+  set_cursor position, deliberately apart from the paint
+  tracking) is NOT the curses model: curses has ONE per-window
+  cursor, the same state the paints advance - waddstr moves it,
+  wrefresh places the hardware cursor there - and the core
+  RELIES on that (prompt_st never re-positions: the ECHO is the
+  cursor). The fix: the cursor draws at the cursor-owning
+  window's TRACKED position (cwin from set_cursor - the display
+  cycle ends with the edit window, a prompt with the prompt
+  window; wrow/wcol advanced by the paints) - the round-two
+  undraw bookkeeping stays. BUG 2: the ts_touch contract, which
+  the backend stubbed out: the core's prompt() ends with
+  ts_touch(TS_WIN_EDIT) - on curses the touched window
+  re-blits over the prompt row at the next refresh; VMS honors
+  it structurally (the prompt is a separate display, deleting
+  it reveals); the flat Amiga window has no reveal - and ^O-R
+  leaves disp_mode at dnothing, so nothing ever repaints the
+  row. THE FIX: the PER-WINDOW CELL SHADOW - the paints record
+  every cell (char + attr; clrtoeol/erase record blanks),
+  ts_touch(w) marks the window dirty, and THE REVEAL at the
+  next ts_update of any OTHER window (VMS's rule - never the
+  prompt itself, or a live prompt would vanish mid-echo)
+  repaints the region from the shadow: attribute RUNS drawn
+  directly (not via paint() - the reveal must not disturb the
+  tracked cursors), the cursor_covered reports included so a
+  covered cursor block is consumed. THE TIMING lands exactly:
+  prompt_st's exit calls status_line() - the status update
+  fires the reveal at the moment the prompt ends. VERIFIED:
+  Makefile.amiga + amigacheck zero-warning (both binaries hunk
+  executables), cc/gcc-16/wcc + smoke 8/8 (zero core edits -
+  io_amiga.c only). NEXT HARDWARE PASS: the cursor after
+  "Right margin [0]: " and following the echo; the prompt
+  vanishing on ENTER with the edit row restored; the reveal
+  under every prompt site (Find text:, Name file:, the ^O
+  settings) and the "new file" warning's dismissal.
+
 - 2026-12-14 — THE AMIGA BACKEND, round two (the maintainer's
   hardware findings: the cursor invisible while typing but
   "drawn but static" after ^K/^O; and the drag-bar request).
