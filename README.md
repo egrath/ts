@@ -173,9 +173,16 @@ probe` builds `tests/amigaprobe.c`, the instrument that verifies
 the screen, the soft styles, and the keyboard mapping before the
 editor runs. `make amigacheck` is the off-hardware gate. The
 backend opens its own custom screen (640×256 PAL / 640×200 NTSC,
-topaz 8) with one borderless window; text is LF-native, so no
-line-ending translation exists at all. Launch with a generous stack
-(`stack 16000` in the Shell).
+topaz 8) with one borderless window **and the classic Intuition
+menu strip in the screen's drag bar** (Project, Goto, Edit,
+Format, Block, Search, Macro — each item injects its `^K-S`-style
+key sequence exactly as if typed, and works from prompts and help
+screens via a conditional `^U` escape); the screen drags by its
+bar like any custom-screen application. Text is LF-native, so no
+line-ending translation exists at all. Rendering is double-
+buffered (one blitter blit per update, the runs collected, the
+scrolls hardware-shifted via `ScrollRaster`) — smooth on an
+A1200. Launch with a generous stack (`stack 16000` in the Shell).
 
 ## Documentation
 

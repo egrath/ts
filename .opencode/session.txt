@@ -3032,3 +3032,20 @@ cursor (the shadow loops already respected it; the pixel shift now
 agrees). Round eleven's exposed-row paints/block-follow/one-line path
 unchanged. VERIFIED: zero-warning builds + amigacheck + cc + smoke
 8/8. NEXT: the exact scenario re-tested + the mid-screen ^Y/RETURN.
+
+== 2026-12-14 - the Amiga rounds CLOSED: the hardware pass verdict ==
+
+The maintainer's verdict after round twelve: "fast as hell now and
+works without flaws as far as I see now." THE MERGE: the amigamenu
+branch (rounds 8-12: the screen-bar menu, the context escape, the
+backing bitmap, the run collector, the hardware scroll, the
+ScrollRaster sign) fast-forwarded to master; master pushed, master
+checked out (the house rule). THE PORT'S FINAL STATE: AmigaOS 2.0+
+(V36) on the A1200 (-O4 -speed -cpu=68020), the platform quintet;
+the seven-menu screen-bar strip with the key-injection model + the
+conditional ^U context escape; the double-buffered rendering (one
+blit per update, the runs collected, the hardware scroll via
+ScrollRaster). THE OPEN ITEMS: the German-keyboard AltGr layers
+(parked in Known issues - real-hardware test first); the polish
+checklist in io_amiga.c's header (the Ctrl-key sweep details, the
+stack under a big file, the do_shell round-trip).
