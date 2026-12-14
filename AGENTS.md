@@ -318,6 +318,37 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round nine: THE CONTEXT ESCAPE
+  (the maintainer's question: "should we execute ^U before every
+  menu function? If the user is in a function - like the help -
+  and selects one not available from there - like opening a file -
+  it does not work right now. Any side effects?"). THE ANSWER TO
+  THE LITERAL QUESTION: YES, the side effect is severe - in the
+  MAIN context (95% of the picks) ^U IS THE UNERASE COMMAND: an
+  unconditional prefix would silently restore the last deletion
+  on every pick, and "Save, Resume" right after would SAVE the
+  restored state (a phantom undo as a data change). THE INSIGHT
+  THAT MAKES THE IDEA WORK ANYWAY: the backend CAN classify where
+  the core's read is parked, from the last refresh signal -
+  display()'s tail is ts_cursor_visible(1) = MAIN; the prompt
+  echo's ts_refresh(PROMPT) = PROMPT; and the "Press any key"
+  helps' ts_refresh(EDIT) is the ONLY EDIT refresh outside
+  display() = HELP (the helps' refreshes are their exclusive
+  callers). THE FIX: the_context (MAIN/PROMPT/HELP), maintained
+  at those three points, and the MENUPICK injection PREFIXES
+  ^U ONLY when the_context != MAIN - where ^U does exactly the
+  right thing: prompt_st aborts (its own ^U/ESC case), prompt_key
+  dismisses (an unknown answer), the help dismisses (any key).
+  The main context flows BARE: no phantom undo, ever. The broken
+  case fixed precisely: "Load new" from inside a help - the ^U
+  dismisses, the ^K-L flows at the main loop (previously: the
+  help ate the ^K and the L typed INTO the file - a stray
+  character, not just a failure). VERIFIED: Makefile.amiga +
+  amigacheck zero-warning (the hunk executable), cc + smoke 8/8
+  (io_amiga.c only - the branch's round two). NEXT: the hardware
+  pass - pick from the help and from a prompt; the main-loop
+  picks stay bare (no phantom undo).
+
 - 2026-12-14 — THE AMIGA BACKEND, round eight: THE SCREEN-BAR MENU
   (the maintainer's work order: an Intuition menu strip like every
   custom-screen application; the items INJECT their key codes "as

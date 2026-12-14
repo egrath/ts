@@ -134,6 +134,19 @@ static int dwin;			/* where it was drawn */
 static int drow;
 static int dcol;
 static int painted_over = 0;		/* a paint covered it */
+/* THE CONTEXT CLASSIFIER (the menu injection's escape rule): where
+ * the core's read is parked, classified by the last refresh signal
+ * - display()'s tail is ts_cursor_visible(1) = MAIN; the prompt
+ * echo's refresh is PROMPT; the "Press any key" helps' refreshes
+ * are the only EDIT refreshes outside display() = HELP. The menu
+ * injection escapes the non-main contexts with a ^U (which aborts
+ * prompt_st, dismisses prompt_key and the helps) - and NEVER from
+ * MAIN, where ^U is the Unerase command (a phantom undo on every
+ * pick would be a silent data change). */
+#define CTX_MAIN	0
+#define CTX_PROMPT	1
+#define CTX_HELP	2
+static int the_context = CTX_MAIN;
 /* The per-window CELL SHADOW: what each window last painted on
  * its region (chars + attrs). ts_touch(w) marks a window dirty;
  * the reveal at the next ts_update of another window (VMS's
@@ -1474,6 +1487,16 @@ void ts_flush (void)
 }
 void ts_refresh (int w)
 {
+	/* The CONTEXT CLASSIFIER (see the state block): the parked
+	 * read's escape rule is decided from the last refresh. */
+	if (w == TS_WIN_PROMPT)
+	{
+		the_context = CTX_PROMPT;
+	}
+	else if (w == TS_WIN_EDIT)
+	{
+		the_context = CTX_HELP;
+	}
 	/* The leaveok contract: only the editing surfaces place the
 	 * cursor - the status and ruler windows' refreshes NEVER draw
 	 * a block (their tracked painters skip unchanged cells, so a
@@ -1594,7 +1617,13 @@ static void the_pump (int block)
 				/* The menu injection: the picked item
 				 * queues its key sequence - the core
 				 * processes them exactly as if typed
-				 * (the macro recorder included). */
+				 * (the macro recorder included). The
+				 * ESCAPE PREFIX: ^U first when the core
+				 * is parked in a prompt (aborts it) or
+				 * a help (any key dismisses) - NEVER in
+				 * MAIN, where ^U is the Unerase command
+				 * (a phantom undo on every pick would
+				 * be a silent data change). */
 				UWORD mcode = im->Code;
 				int mn = MENUNUM (mcode);
 				int ni = ITEMNUM (mcode);
@@ -1604,6 +1633,10 @@ static void the_pump (int block)
 				if (mn < MENU_COUNT && ni < ITEM_MAX
 					&& menu_items[mn][ni].label != NULL)
 				{
+					if (the_context != CTX_MAIN)
+					{
+						fifo_push (0x15);
+					}
 					for (j = 0;
 					     j < menu_items[mn][ni].nkeys;
 					     j++)
@@ -1825,6 +1858,9 @@ void ts_cursor_visible (int on)
 	if (on)
 	{
 		curvis = 1;
+		the_context = CTX_MAIN;		/* display()'s tail: the
+						 * parked read is the main
+						 * loop (the classifier) */
 		draw_cursor ();			/* materialize (the display
 						 * cycle ends HERE - the
 						 * flush ran while the flag

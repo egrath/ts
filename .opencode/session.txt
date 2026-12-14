@@ -2941,3 +2941,21 @@ structs). VERIFIED: Makefile.amiga + amigacheck zero-warning (the
 hunk executable), the five other gates + smoke 8/8 (io_amiga.c
 only). ON THE BRANCH amigamenu (pushed) - the merge to master after
 the maintainer's hardware pass.
+
+== 2026-12-14 - the Amiga menu, round two: the conditional ^U escape ==
+
+The maintainer's question: "^U before every menu function? Any side
+effects?" ANSWER: YES - in MAIN, ^U IS the Unerase command: an
+unconditional prefix = a phantom undo on every pick (and "Save,
+Resume" would save the restored state). THE INSIGHT: the backend CAN
+classify the parked read from the last refresh signal: visible(1) =
+MAIN (display's tail), ts_refresh(PROMPT) = PROMPT (the echo), and
+ts_refresh(EDIT) = HELP (the helps' refreshes are their exclusive
+callers). FIX: the_context (MAIN/PROMPT/HELP) + the MENUPICK
+injection prefixes ^U ONLY when != MAIN - prompt_st aborts, prompt_key
+dismisses, the help dismisses; MAIN flows BARE (no phantom undo).
+The broken case fixed: "Load new" from a help - the ^U dismisses,
+the ^K-L flows at the main loop (previously the help ate the ^K and
+the L typed INTO the file). VERIFIED: zero-warning builds +
+amigacheck + cc + smoke 8/8 (io_amiga.c only, the branch's round
+two). ON amigamenu; the merge after the pass.
