@@ -318,6 +318,46 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round eight: THE SCREEN-BAR MENU
+  (the maintainer's work order: an Intuition menu strip like every
+  custom-screen application; the items INJECT their key codes "as
+  if the user had pressed the key directly"). THE ARCHITECTURE,
+  zero core changes by construction: the classic Intuition strip -
+  seven menus (Project, Goto, Edit, Format, Block, Search, Macro,
+  45 items, the maintainer's exact structure) attached to the
+  window with SetMenuStrip - the strip renders IN the screen's
+  drag bar (round two's bar; menus and dragging coexist by
+  design). THE DATA: static menudata tables (the label, the
+  right-aligned shortcut, the injected sequence) + a builder that
+  composes the Menu/MenuItem/IntuiText structs at init - the
+  pull-down width from the widest label+shortcut row, the two-
+  element IntuiText chain per item (the label left-aligned at 4px,
+  the shortcut right-aligned at wpx-(len+1)*fx; topaz is
+  monospaced, the arithmetic exact), ITEMTEXT|ITEMENABLED|
+  HIGHCOMP, SelectFill = NULL (Intuition's standard inverse
+  highlight), no CommKey (the TextStar notation ^K-S is shown,
+  not Amiga-key glyphs), the strip titles laid out with the
+  running-LeftEdge idiom (TextLength+8). THE INJECTION: the
+  pump's IDCMP_MENUPICK case decodes MENUNUM/ITEMNUM and queues
+  the item's bytes into the round-six key FIFO - the core then
+  processes them EXACTLY as keyboard input: the ^K opens the
+  menu prompt, the letter completes it (the menus mask
+  alphabetics, so 'S' and 0x13 arrive the same way), and a macro
+  recording captures menu picks as keys (faithful by
+  construction). "Erase left" injects DEL (0x7F; BS works the
+  same). THE FLAGS: RMBTRAP dropped (it existed to keep the
+  menu machinery out when no menus existed - now the right
+  button IS the menu), IDCMP_MENUPICK added. THE TEARDOWN:
+  ClearMenuStrip before CloseWindow (the strip's contract).
+  The re-init path rebuilds idempotently (the structs are
+  static). VERIFIED: Makefile.amiga + amigacheck zero-warning
+  (the hunk executable), the five other gates + smoke 8/8
+  (io_amiga.c only - the other platforms untouched). NEXT
+  HARDWARE PASS: the strip in the screen bar, the seven
+  pull-downs' layout (left labels, right shortcuts), each item
+  doing what its shortcut would - Save/Resume over a modified
+  file saves, Mark begin sets, Replay once runs.
+
 - 2026-12-14 — THE AMIGA BACKEND, round seven (the maintainer's
   minor: loading an EXISTING file, the file name's FIRST
   character in the status bar renders INVERTED, like a cursor;

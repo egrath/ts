@@ -2912,3 +2912,32 @@ the stack under a big file, the do_shell round-trip - the polish
 layer, worked or closed on request). The port: AmigaOS 2.0+/V36,
 the platform quintet, build.amiga/ts a hunk executable at
 -O4 -speed -cpu=68020 (the A1200), zero warnings on every gate.
+
+== 2026-12-14 - the Amiga backend, round eight: the screen-bar menu (branch amigamenu) ==
+
+The maintainer's work order: an Intuition menu strip like every
+custom-screen application; the items INJECT their key codes "as if
+the user had pressed the key directly". ARCHITECTURE: zero core
+changes - the classic Intuition strip (seven menus, 45 items, the
+maintainer's exact structure) attached with SetMenuStrip; the strip
+renders IN the round-two drag bar (menus and dragging coexist by
+design). DATA: static menudata tables (label, right-aligned
+shortcut, the injected sequence) + a builder composing
+Menu/MenuItem/IntuiText at init: the pull-down width from the widest
+label+shortcut row; the two-element IntuiText chain per item (the
+label left at 4px, the shortcut right at wpx-(len+1)*fx; topaz
+monospaced = exact); ITEMTEXT|ITEMENABLED|HIGHCOMP; SelectFill NULL
+(the standard inverse highlight); no CommKey (the ^K-S notation, not
+Amiga glyphs); the strip titles with the running-LeftEdge idiom
+(TextLength+8). INJECTION: the pump's IDCMP_MENUPICK case decodes
+MENUNUM/ITEMNUM and queues the bytes into the round-six key FIFO -
+the core processes them exactly as keyboard input (the ^K opens the
+menu prompt, the letter completes; the macro recorder captures menu
+picks - faithful by construction). "Erase left" injects DEL (0x7F).
+FLAGS: RMBTRAP dropped (it existed to keep the menus OUT when there
+were no menus), IDCMP_MENUPICK added. TEARDOWN: ClearMenuStrip
+before CloseWindow. The re-init rebuilds idempotently (static
+structs). VERIFIED: Makefile.amiga + amigacheck zero-warning (the
+hunk executable), the five other gates + smoke 8/8 (io_amiga.c
+only). ON THE BRANCH amigamenu (pushed) - the merge to master after
+the maintainer's hardware pass.

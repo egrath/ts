@@ -169,6 +169,99 @@ static int npush = 0;
 int	TS_COLS = 80;			/* The real values come from the */
 int	TS_LINES = 24;			/* opened window's geometry      */
 
+/* THE SCREEN-BAR MENUS (the classic Intuition strip): seven menus,
+ * the items INJECT their key sequences into the backend's FIFO -
+ * "as if the user had pressed the key directly" (a ^K-L pick queues
+ * ^K then L: the core processes them exactly as keyboard input,
+ * the macro recorder included). The labels render left-aligned and
+ * the shortcuts right-aligned via the two-element IntuiText chain. */
+struct menudata {
+	char		*label;
+	char		*shortcut;
+	int		nkeys;
+	unsigned char	keys[2];
+};
+
+static struct menudata menu_proj[] = {
+	{ "Load new",		"^K-L",	2, { 0x0B, 'L' } },
+	{ "Change name",	"^K-N",	2, { 0x0B, 'N' } },
+	{ "Change mode",	"^K-F",	2, { 0x0B, 'F' } },
+	{ "Information",	"^K-I",	2, { 0x0B, 'I' } },
+	{ "Save, Resume",	"^K-S",	2, { 0x0B, 'S' } },
+	{ "Save, Exit",		"^K-X",	2, { 0x0B, 'X' } },
+	{ "Save, Load new",	"^K-D",	2, { 0x0B, 'D' } },
+	{ "Help",		"^J",	1, { 0x0A, 0 } },
+	{ "Abort & Quit",	"^K-Q",	2, { 0x0B, 'Q' } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_goto[] = {
+	{ "Start of file",	"^Q-R",	2, { 0x11, 'R' } },
+	{ "End of file",	"^Q-C",	2, { 0x11, 'C' } },
+	{ "Start of line",	"^Q-S",	2, { 0x11, 'S' } },
+	{ "End of line",	"^Q-D",	2, { 0x11, 'D' } },
+	{ "Line number",	"^Q-I",	2, { 0x11, 'I' } },
+	{ "Screen down",	"^C",	1, { 0x03, 0 } },
+	{ "Screen up",		"^R",	1, { 0x12, 0 } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_edit[] = {
+	{ "Erase right",	"^G",	1, { 0x07, 0 } },
+	{ "Erase left",		"DEL, BS", 1, { 0x7F, 0 } },
+	{ "Erase word",		"^T",	1, { 0x14, 0 } },
+	{ "Erase to EOL",	"^Q-Y",	2, { 0x11, 'Y' } },
+	{ "Erase line",		"^Y",	1, { 0x19, 0 } },
+	{ "Unerase",		"^U",	1, { 0x15, 0 } },
+	{ "Insert line",	"^N",	1, { 0x0E, 0 } },
+	{ "Insert symbol",	"^P",	1, { 0x10, 0 } },
+	{ "Show symbols",	"^O-D",	2, { 0x0F, 'D' } },
+	{ "Reformat",		"^B",	1, { 0x02, 0 } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_format[] = {
+	{ "Tab width",		"^O-T",	2, { 0x0F, 'T' } },
+	{ "Right margin",	"^O-R",	2, { 0x0F, 'R' } },
+	{ "Margin release",	"^O-X",	2, { 0x0F, 'X' } },
+	{ "Paste mode",		"^Q-P",	2, { 0x11, 'P' } },
+	{ "Overwrite mode",	"^Q-V",	2, { 0x11, 'V' } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_block[] = {
+	{ "Mark begin",		"^K-B",	2, { 0x0B, 'B' } },
+	{ "Mark end",		"^K-K",	2, { 0x0B, 'K' } },
+	{ "Copy",		"^K-C",	2, { 0x0B, 'C' } },
+	{ "Move",		"^K-V",	2, { 0x0B, 'V' } },
+	{ "Hide",		"^K-H",	2, { 0x0B, 'H' } },
+	{ "Erase",		"^K-Y",	2, { 0x0B, 'Y' } },
+	{ "Read from file",	"^K-R",	2, { 0x0B, 'R' } },
+	{ "Write to file",	"^K-W",	2, { 0x0B, 'W' } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_search[] = {
+	{ "Find",		"^Q-F",	2, { 0x11, 'F' } },
+	{ "Find next",		"^L",	1, { 0x0C, 0 } },
+	{ "Replace",		"^Q-A",	2, { 0x11, 'A' } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+static struct menudata menu_macro[] = {
+	{ "Record start/stop",	"^Q-M",	2, { 0x11, 'M' } },
+	{ "Replay parameter",	"^Q-E",	2, { 0x11, 'E' } },
+	{ "Replay once",	"^V",	1, { 0x16, 0 } },
+	{ NULL, NULL, 0, { 0, 0 } }
+};
+
+static char		*menu_titles[7] = { "Project", "Goto", "Edit",
+				"Format", "Block", "Search", "Macro" };
+static struct menudata	*menu_items[7] = { menu_proj, menu_goto,
+				menu_edit, menu_format, menu_block,
+				menu_search, menu_macro };
+#define MENU_COUNT	7
+#define ITEM_MAX	10		/* the Edit menu's size */
+#define ITEM_H_PAD	2		/* the item box's vertical pad */
+
+static struct Menu	the_menus[MENU_COUNT];
+static struct MenuItem	the_mitems[MENU_COUNT][ITEM_MAX];
+static struct IntuiText	the_mtexts[MENU_COUNT][ITEM_MAX][2];
+
 static void the_fatal (char *why);
 static void the_geometry (void);
 static void the_style (unsigned attr);
@@ -182,7 +275,106 @@ static void the_touch_rows (int y1, int y2);
 static void fifo_push (int k);
 static void the_pump (int block);
 static void the_translate (UWORD code, ULONG qual, struct InputEvent *ie);
+static void build_menus (void);
+static int n_menuwidth;
 
+/* #######################################################################
+ * static void build_menus (void)
+ * purpose:
+ *     Compose the menu strip from the data tables: each menu's
+ *     pull-down width from its widest label+shortcut row, each
+ *     item's select box and its two-element IntuiText chain (the
+ *     label left-aligned, the shortcut right-aligned), the strip
+ *     titles laid out with the running-LeftEdge idiom - then
+ *     SetMenuStrip onto the window (the strip renders in the
+ *     screen's title bar; the bar stays draggable).
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Topaz is monospaced: the pixel widths are the character
+ *     counts times tf_XSize. SelectFill = NULL gives Intuition's
+ *     standard inverse highlight. Re-runnable (the re-init path):
+ *     the structs are static and simply re-filled.
+ * ####################################################################### */
+static void build_menus (void)
+{
+	int	m;
+	int	i;
+	int	wpx;
+	int	runx;
+	int	itemh;
+	struct MenuItem *items;
+	struct IntuiText *texts;
+
+	itemh = the_font->tf_YSize + ITEM_H_PAD;
+	runx = 0;
+	for (m = 0; m < MENU_COUNT; m++)
+	{
+		/* The pull-down's width: the widest label + gap +
+		 * shortcut, in pixels. */
+		wpx = 0;
+		for (i = 0; menu_items[m][i].label != NULL; i++)
+		{
+			n_menuwidth = (int) strlen (menu_items[m][i].label)
+				+ (int) strlen (menu_items[m][i].shortcut)
+				+ 4;
+			if (n_menuwidth * (int) the_font->tf_XSize > wpx)
+			{
+				wpx = n_menuwidth * (int) the_font->tf_XSize;
+			}
+		}
+		items = the_mitems[m];
+		for (i = 0; menu_items[m][i].label != NULL; i++)
+		{
+			texts = &the_mtexts[m][i][0];
+			texts[0].NextText = &texts[1];
+			texts[0].DrawMode = JAM2;
+			texts[0].FrontPen = 0;
+			texts[0].BackPen = 1;
+			texts[0].LeftEdge = 4;
+			texts[0].TopEdge = (itemh - the_font->tf_YSize) / 2;
+			texts[0].IText = (UBYTE *) menu_items[m][i].label;
+			texts[1].NextText = NULL;
+			texts[1].DrawMode = JAM2;
+			texts[1].FrontPen = 0;
+			texts[1].BackPen = 1;
+			texts[1].LeftEdge = wpx
+				- ((int) strlen (menu_items[m][i].shortcut) + 1)
+				* (int) the_font->tf_XSize;
+			texts[1].TopEdge = (itemh - the_font->tf_YSize) / 2;
+			texts[1].IText =
+				(UBYTE *) menu_items[m][i].shortcut;
+			items[i].NextItem = (menu_items[m][i + 1].label != NULL)
+				? &items[i + 1] : NULL;
+			items[i].LeftEdge = 0;
+			items[i].TopEdge = (WORD) (i * itemh);
+			items[i].Width = (WORD) wpx;
+			items[i].Height = (WORD) itemh;
+			items[i].Flags = ITEMTEXT | ITEMENABLED | HIGHCOMP;
+			items[i].MutualExclude = 0;
+			items[i].ItemFill = (APTR) texts;
+			items[i].SelectFill = NULL;
+			items[i].Command = 0;
+			items[i].SubItem = NULL;
+			items[i].NextSelect = 0;
+		}
+		the_menus[m].NextMenu =
+			(m + 1 < MENU_COUNT) ? &the_menus[m + 1] : NULL;
+		the_menus[m].LeftEdge = (WORD) runx;
+		the_menus[m].TopEdge = 0;	/* Intuition uses the bar */
+		the_menus[m].Width = (WORD) (TextLength (rp,
+			menu_titles[m], (long) strlen (menu_titles[m]))
+			+ 8);
+		the_menus[m].Height = (WORD) itemh;
+		the_menus[m].Flags = MENUENABLED;
+		the_menus[m].MenuName = (BYTE *) menu_titles[m];
+		the_menus[m].FirstItem = items;
+		runx += the_menus[m].Width;
+	}
+	SetMenuStrip (the_window, &the_menus[0]);
+}
 /* #######################################################################
  * static void the_fatal (char *why)
  * purpose:
@@ -633,10 +825,10 @@ void ts_term_init (void)
 		- (the_screen->BarHeight + 1);
 	nw.DetailPen = -1;
 	nw.BlockPen = -1;
-	nw.IDCMPFlags = IDCMP_RAWKEY;
+	nw.IDCMPFlags = IDCMP_RAWKEY | IDCMP_MENUPICK;
 	nw.Flags = BORDERLESS | SMART_REFRESH | NOCAREREFRESH
-		| ACTIVATE | RMBTRAP;	/* no BACKDROP: it would cover
-					 * the screen's drag bar */
+		| ACTIVATE;		/* no RMBTRAP: the right button
+					 * opens the menu strip */
 	nw.FirstGadget = NULL;
 	nw.CheckMark = NULL;
 	nw.Title = (UBYTE *) NULL;
@@ -705,8 +897,8 @@ void ts_term_init (void)
 	cur_ink = 0xFFFFFFFF;
 
 	the_geometry ();
-	SetAPen (&orp, 0);
-	SetDrMd (&orp, JAM1);
+	build_menus ();
+	SetAPen (&orp, 0);	SetDrMd (&orp, JAM1);
 	RectFill (&orp, 0, 0, (long) the_window->Width - 1,
 		(long) the_window->Height - 1);	/* a blank board */
 	the_touch_rows (0, (int) the_window->Height - 1);
@@ -773,6 +965,8 @@ void ts_term_done (void)
 	}
 	if (the_window != NULL)
 	{
+		ClearMenuStrip (the_window);	/* before the close: the
+						 * strip's contract */
 		CloseWindow (the_window);
 		the_window = NULL;
 	}
@@ -1393,6 +1587,31 @@ static void the_pump (int block)
 				blit_y1 = 0;
 				blit_y2 = the_window->Height - 1;
 				the_blit (0);
+				continue;
+			}
+			if (im->Class == IDCMP_MENUPICK)
+			{
+				/* The menu injection: the picked item
+				 * queues its key sequence - the core
+				 * processes them exactly as if typed
+				 * (the macro recorder included). */
+				UWORD mcode = im->Code;
+				int mn = MENUNUM (mcode);
+				int ni = ITEMNUM (mcode);
+				int j;
+
+				ReplyMsg ((struct Message *) im);
+				if (mn < MENU_COUNT && ni < ITEM_MAX
+					&& menu_items[mn][ni].label != NULL)
+				{
+					for (j = 0;
+					     j < menu_items[mn][ni].nkeys;
+					     j++)
+					{
+						fifo_push (
+						  menu_items[mn][ni].keys[j]);
+					}
+				}
 				continue;
 			}
 			if (im->Class != IDCMP_RAWKEY
