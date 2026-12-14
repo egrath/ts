@@ -2896,3 +2896,19 @@ CONTRACT literal - ts_refresh draws the cursor only for EDIT/PROMPT;
 (2) the_block clamps to the region's bounds. VERIFIED: zero-warning
 builds + amigacheck + cc + smoke 8/8. The flicker round's
 leaveok(TRUE) was exactly this clause; the backend forgot it.
+
+== 2026-12-14 - the Amiga port documented and closed (the maintainer's pass: works) ==
+
+The maintainer's hardware pass on the A1200: the cursor follows
+everything, the drag bar works, no flicker (the backing bitmap),
+the backlog gone, the type-ahead fixed, the status bar clean.
+DOCUMENTATION CLOSED: the AGENTS.md source map gained the
+Makefile.amiga row + the Makefile row's amigacheck gate;
+tests/README.md gained the amigaprobe entry; the rounds one
+through seven live in the decisions log; the README carries the
+platform row + the build section; io_amiga.c's header carries the
+build recipe + the hardware checklist (the Ctrl-key sweep details,
+the stack under a big file, the do_shell round-trip - the polish
+layer, worked or closed on request). The port: AmigaOS 2.0+/V36,
+the platform quintet, build.amiga/ts a hunk executable at
+-O4 -speed -cpu=68020 (the A1200), zero warnings on every gate.

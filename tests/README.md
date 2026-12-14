@@ -52,3 +52,15 @@ machine, so its verification is split in three:
   open/teardown/re-create lifecycle, the chained-message rule and
   the newline semantics (20 checks). A link-only gate cannot see
   dead control flow — this test can.
+
+- `amigaprobe.c` — the Amiga instrument (AmigaOS 2.0+/V36): the
+  custom screen + borderless window at the backend's exact
+  geometry (the drag bar included), the V36 soft styles (bold =
+  the overprint, underline), the pen-swap reverse, the RectFill
+  clears, the COMPLEMENT cell cursor, DisplayBeep, and a 32-key
+  sweep printing every key's RAW code + qualifier + MapRawKey
+  bytes as pressed (the Ctrl+letter -> 0x01-0x1A question, the
+  fixed raw codes above 0x40). Cross-built by `make -f
+  Makefile.amiga probe`; run under FS-UAE (Kickstart 2.04) or
+  the hardware; the durable summary prints on the launching
+  console.

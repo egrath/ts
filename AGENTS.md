@@ -39,9 +39,10 @@ compilation units (see the source map below).
 | `src/command.c` | Input dispatch: `key_scan` and the ^Q/^K/^O menus (`q_key`/`k_key`/`o_key`), SIGALRM trampolines for the timed help screens |
 | `src/ts.h` | Shared types, the I/O backend vocabulary, globals (`extern`), full C89 prototypes |
 | `src/version.h` | Version string |
-| `Makefile` | The UNIX build (`make` → `build/ts`, cc/clang) plus its gates: `gcccheck` (the pedantic second compiler), `vmscheck` (the VMS backend + the `-DVMS` core + the probe + the flow test, compiled and linked against the stubs, the flow test RUN), `clean`/`install` |
+| `Makefile` | The UNIX build (`make` → `build/ts`, cc/clang) plus its gates: `gcccheck` (the pedantic second compiler), `vmscheck` (the VMS backend + the `-DVMS` core + the probe + the flow test, compiled and linked against the stubs, the flow test RUN), `amigacheck` (the Amiga backend + the `-DAMIGA` core + the probe, compiled and linked with the real vbcc/NDK on this machine - a hunk binary), `clean`/`install` |
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
+| `Makefile.amiga` | The AmigaOS cross-build (vbcc + the NDK 3.9 from the UNIX host, `-O4 -speed -cpu=68020` for the A1200): `make -f Makefile.amiga` → `build.amiga/ts` (a hunk executable), `probe` → tests/amigaprobe.c |
 | `DESCRIP.MMS` | The OpenVMS build (MMS): plain `$ MMS` builds `build_vms/ts.exe` from `src/` — the save-set distribution's entry point. `CC/OPTIMIZE` (target-verified), the link via `ts.opt`, every object depending on `ts.h`. Also builds the probe on demand and provides `CLEAN` |
 | `docs/reference.txt` | User-facing command reference (all keys and menus). **Keep this current**: every new or changed command goes in here |
 | `docs/help/` | The help-screen sources (`main/q/k/o.txt`, 12 rows, hand-aligned for 80 columns, backquote = bold) + `regen.sh`, which regenerates display.c's marked table block — edit the `.txt`, run the script, build. **Alignment rule: the renderer consumes each backquote pair (2 columns), so every bold span before a token shifts that token's rendered column LEFT by 2 — the file's spaces must compensate per row** |
