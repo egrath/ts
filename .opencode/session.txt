@@ -2981,3 +2981,35 @@ semantics unchanged. The parked item: the German-keyboard AltGr layers
 keymap is suspect too). VERIFIED: Makefile.amiga + amigacheck
 zero-warning, cc/gcc-16/wcc/mingw + smoke 8/8 (io_amiga.c only).
 NEXT: the 211-line C file on the A1200 - instant lines, smooth roll.
+
+== 2026-12-14 - the Amiga backend, round eleven: the hardware scroll ==
+
+The maintainer's report: better, but holding cursor-down 2s then
+releasing keeps scrolling 2-3s (up: 1.5-2s); micro emacs has no such
+delay. DECODE: the drain math - ~40 repeats / 2-3s = ~50-75ms per
+backlog key - the collector removed the graphics CALLS but the cycle
+still pays the core's 22-ROW FULL-PAGE REPAINT (the non-DOS scroll
+path; dpage/dscrldn repaint all rows) - the per-cell core work
+~1760x + the band blit + the WaitTOF = the felt number. MICRO EMACS =
+the hardware shift + one-row paint - AND THE CORE ALREADY HAS IT:
+the #ifdef DOS branches (ts_insert_line/ts_delete_line + the minimal
+repaint), hardware-verified on DOS. FIX: (1) the four hardware-scroll
+cases (dscrlup/dscrldn/dtoeos/dinsln) join the Amiga: #ifdef DOS ->
+#if defined(DOS) || defined(AMIGA) (the DOS code identical); the
+AMIGA branches ADD the exposed-row paints the DOS path leaves to
+curses' window buffer (dscrlup/dtoeos: the bottom row
+disp_page(scr_xend, scr_xend); dscrldn: the top row
+disp_page(scr_xbeg, scr_xbeg)); (2) the past-bottom ONE-LINE case
+(^X scroll: txt_x == scr_xend + 1) takes the dscrlup path for the
+AMIGA only (the mirror of the up-side's one-line dscrldn); (3) the
+backend's ts_insert_line/ts_delete_line = ScrollRaster on the
+offscreen (the blitter ~1-2ms) + the shadow memmove (the reveal
+exact) + the drawn block's bookkeeping FOLLOWS the shift (a block
+scrolled out is consumed) + the full-region band. ScrollRaster
+leaves the vacated row undefined - the core's exposed-row paint is
+the answer. MATH: ~10ms/key - under the typematic: no backlog; the
+2s hold drains ~0.4s; single scrolls instant; both directions equal.
+VERIFIED: zero-warning builds + amigacheck + cc/gcc-16/wcc/mingw +
+smoke 8/8 (the DOS paths compile identically). NEXT: the 211-line
+file on the A1200: held-key scrolling = a smooth roll, NO post-
+release drain.

@@ -999,9 +999,26 @@ void display (void)
 	}
 	else if (txt_x > scr_xend)		/* Cursor past end of screen? */
 	{
-		disp_mode = dpage;
-		scr_xend = txt_x;
-		scr_xbeg = scr_xend - editlines + 1;
+#ifdef AMIGA
+		if (txt_x == scr_xend + 1)
+		{
+			/* The ONE-LINE scroll: the hardware shift (the
+			 * Amiga's ScrollRaster) instead of the full-page
+			 * repaint - the dscrlup path, the mirror of the
+			 * up-side's one-line dscrldn. Held-key scrolling
+			 * then shifts ~1 row per key instead of
+			 * repainting all 22. */
+			disp_mode = dscrlup;
+			scr_xbeg++;
+			scr_xend = scr_xbeg + editlines - 1;
+		}
+		else
+#endif
+		{
+			disp_mode = dpage;
+			scr_xend = txt_x;
+			scr_xbeg = scr_xend - editlines + 1;
+		}
 	}
 
 	if (txt_y < scr_ybeg)			/* Cursor to left of screen? */
@@ -1051,10 +1068,18 @@ void display (void)
 
 	case dtoeos:			/* Delete line or redisplay from line down */
 		ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, 0);
-#ifdef DOS
+#if defined(DOS) || defined(AMIGA)
 		ts_delete_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift -
 					 * at the cursor's own row (the deleted
 					 * line's row); the shift IS the update */
+#ifdef AMIGA
+		disp_page (scr_xend, scr_xend);	/* the exposed bottom row: the
+						 * shift leaves it blank (the
+						 * curses platforms repaint it
+						 * from the window buffer at
+						 * wrefresh; the Amiga paints
+						 * it here) */
+#endif
 #else
 		/* The ncurses hardware delete desyncs the display at the
 		 * marker boundary: repaint the rows below instead. */
@@ -1064,7 +1089,7 @@ void display (void)
 
 	case dinsln:  			/* Insert new line or redisplay from ln. above */
 		ts_set_cursor (TS_WIN_EDIT, txt_x - scr_xbeg, 0);
-#ifdef DOS
+#if defined(DOS) || defined(AMIGA)
 		ts_insert_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift -
 				 * the rows below the new line move
 				 * physically (the ncurses desync does
@@ -1088,7 +1113,7 @@ void display (void)
 			}
 			dsp_line (p, txt_x - scr_xbeg + 1);
 		}
-#ifndef DOS
+#if !defined(DOS) && !defined(AMIGA)
 		/* The hardware insert-line is disabled (it desyncs the
 		 * display at the marker boundary), so the rows BELOW the
 		 * new line no longer shift physically: repaint the tail.
@@ -1106,8 +1131,11 @@ void display (void)
 
 	case dscrlup:				/* Scroll up */
 		ts_set_cursor (TS_WIN_EDIT, 0, 0);
-#ifdef DOS
+#if defined(DOS) || defined(AMIGA)
 		ts_delete_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift */
+#ifdef AMIGA
+		disp_page (scr_xend, scr_xend);	/* the exposed bottom row */
+#endif
 #else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
 #endif
@@ -1115,8 +1143,11 @@ void display (void)
 
 	case dscrldn:				/* Scroll down */
 		ts_set_cursor (TS_WIN_EDIT, 0, 0);
-#ifdef DOS
+#if defined(DOS) || defined(AMIGA)
 		ts_insert_line (TS_WIN_EDIT);	/* PDCurses: a reliable VGA shift */
+#ifdef AMIGA
+		disp_page (scr_xbeg, scr_xbeg);	/* the exposed top row */
+#endif
 #else
 		disp_page (scr_xbeg, scr_xend);	/* No hw shift: repaint all */
 #endif

@@ -1617,22 +1617,107 @@ void ts_refresh (int w)
  * void ts_scroll_ok (int w, int on) / ts_delete_line (int w) /
  *     ts_insert_line (int w)
  * purpose:
- *     The hardware line-op hooks, as no-ops: the core's non-DOS
- *     repaint paths repaint the rows themselves.
+ *     The hardware line-shift hooks - REAL on the Amiga (the
+ *     dscrlup/dscrldn/dtoeos/dinsln core cases take the AMIGA
+ *     branches): ScrollRaster shifts the offscreen's edit region
+ *     by one row (the blitter, ~1-2ms - the microemacs scroll
+ *     architecture: shift + paint only the exposed row, instead
+ *     of the 22-row repaint), the cell shadow shifts with it
+ *     (the reveal stays exact), the drawn cursor block's
+ *     bookkeeping follows the shift (its pixels moved with the
+ *     content - an undraw at the old cell would be a ghost),
+ *     and the whole region joins the dirty band.
  * returns:
  *     Nothing.
  * parameters:
- *     int w: the ts_win window.
- *     int on: (scroll_ok) the permission flag.
+ *     int w: the ts_win window (only the edit region shifts).
+ *     int on: (scroll_ok) recorded; the shift is always safe on
+ *     the backend's own offscreen.
+ * notes:
+ *     ScrollRaster leaves the VACATED row undefined - the core
+ *     paints it (the exposed-row disp_page in the cases). The
+ *     shift direction: insert = the content moves DOWN (a blank
+ *     row at the cursor's row), delete = the content moves UP.
  * ####################################################################### */
 void ts_scroll_ok (int w, int on)
 {
 }
 void ts_delete_line (int w)
 {
+	int	r;
+	int	top;
+
+	if (!term_ok || w != TS_WIN_EDIT)
+	{
+		return;
+	}
+	run_flush ();
+	top = wrow[w];				/* the shift's reference row */
+	ScrollRaster (&orp, 0, -(long) the_font->tf_YSize,
+		0, (long) (rorg[w] * the_font->tf_YSize),
+		(long) the_window->Width - 1,
+		(long) ((rorg[w] + wrows[w]) * the_font->tf_YSize) - 1);
+	for (r = top; r < wrows[w] - 1; r++)	/* the shadow shifts up */
+	{
+		memcpy (shadow_c[w] + r * TS_COLS,
+			shadow_c[w] + (r + 1) * TS_COLS, (size_t) TS_COLS);
+		memcpy (shadow_a[w] + r * TS_COLS,
+			shadow_a[w] + (r + 1) * TS_COLS,
+			(size_t) TS_COLS * sizeof (unsigned));
+	}
+	memset (shadow_c[w] + (wrows[w] - 1) * TS_COLS, ' ',
+		(size_t) TS_COLS);
+	memset (shadow_a[w] + (wrows[w] - 1) * TS_COLS, 0,
+		(size_t) TS_COLS * sizeof (unsigned));
+	if (drawn && dwin == w && drow >= top)
+	{
+		drow--;				/* the block moved with the
+						 * content */
+		if (drow < top)
+		{
+			drawn = 0;		/* it scrolled out: consumed */
+		}
+	}
+	the_touch_rows (rorg[w] * the_font->tf_YSize,
+		(rorg[w] + wrows[w]) * the_font->tf_YSize - 1);
 }
 void ts_insert_line (int w)
 {
+	int	r;
+	int	top;
+
+	if (!term_ok || w != TS_WIN_EDIT)
+	{
+		return;
+	}
+	run_flush ();
+	top = wrow[w];
+	for (r = wrows[w] - 1; r > top; r--)	/* the shadow shifts down */
+	{
+		memcpy (shadow_c[w] + r * TS_COLS,
+			shadow_c[w] + (r - 1) * TS_COLS, (size_t) TS_COLS);
+		memcpy (shadow_a[w] + r * TS_COLS,
+			shadow_a[w] + (r - 1) * TS_COLS,
+			(size_t) TS_COLS * sizeof (unsigned));
+	}
+	memset (shadow_c[w] + top * TS_COLS, ' ', (size_t) TS_COLS);
+	memset (shadow_a[w] + top * TS_COLS, 0,
+		(size_t) TS_COLS * sizeof (unsigned));
+	ScrollRaster (&orp, 0, (long) the_font->tf_YSize,
+		0, (long) (rorg[w] * the_font->tf_YSize),
+		(long) the_window->Width - 1,
+		(long) ((rorg[w] + wrows[w]) * the_font->tf_YSize) - 1);
+	if (drawn && dwin == w && drow >= top)
+	{
+		drow++;				/* the block moved with the
+						 * content */
+		if (drow >= wrows[w])
+		{
+			drawn = 0;		/* it scrolled out */
+		}
+	}
+	the_touch_rows (rorg[w] * the_font->tf_YSize,
+		(rorg[w] + wrows[w]) * the_font->tf_YSize - 1);
 }
 /* #######################################################################
  * static int the_read (int block)

@@ -318,6 +318,54 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round eleven: THE HARDWARE
+  SCROLL (the maintainer's report: the run collector helped, but
+  holding cursor-down for 2s then releasing keeps scrolling for
+  2-3s; up 1.5-2s; micro emacs has no such delay). THE DECODE:
+  the drain math - ~40 queued repeats draining over 2-3s = ~50-75ms
+  per backlog key - the run collector removed the graphics CALLS
+  but the cycle still pays the CORE'S 22-ROW FULL-PAGE REPAINT
+  (the non-DOS scroll path by design: dpage/dscrldn repaint all
+  rows) - its per-cell core work (the column() walk, the shadow
+  record, cursor_covered, the paint() call) ~1760 times + the
+  full-window band blit + the WaitTOF sync = the felt number.
+  MICRO EMACS scrolls instantly because it does what PDCurses
+  does on DOS: THE HARDWARE LINE-SHIFT - shift the existing
+  pixels one row, paint ONLY the exposed line. AND THE CORE
+  ALREADY HAS THAT MACHINERY: the scroll cases carry #ifdef DOS
+  branches (ts_insert_line/ts_delete_line + the minimal repaint),
+  hardware-verified on the real DOS port. THE FIX: (1) the core's
+  four hardware-scroll cases (dscrlup/dscrldn/dtoeos/dinsln) join
+  the Amiga: #ifdef DOS -> #if defined(DOS) || defined(AMIGA)
+  (the platform quintet's legal guard; the DOS code identical);
+  the AMIGA branches ADD the exposed-row paints the DOS path
+  leaves to the curses window buffer (which the Amiga's flat
+  window doesn't have): dscrlup/dtoeos paint the exposed bottom
+  row (disp_page (scr_xend, scr_xend)), dscrldn the exposed top
+  (disp_page (scr_xbeg, scr_xbeg)), dinsln's two-row paint
+  already complete; (2) the past-bottom one-line case (the ^X
+  scroll: txt_x == scr_xend + 1) takes the dscrlup path for the
+  AMIGA (the mirror of the up-side's one-line dscrldn - the
+  branch exists only under AMIGA: the DOS/UNIX/VMS behavior
+  untouched); (3) the backend's ts_insert_line/ts_delete_line
+  become REAL: ScrollRaster on the offscreen by one row (the
+  blitter, ~1-2ms), the cell shadow shifted with a memmove (the
+  reveal stays exact), the drawn cursor block's bookkeeping
+  FOLLOWS the shift (its pixels moved with the content - an
+  undraw at the old cell would be a ghost; a block scrolled out
+  is consumed), the whole region joins the dirty band;
+  ScrollRaster leaves the vacated row undefined - the core's
+  exposed-row paint is the answer. THE MATH: per scroll key =
+  the shift (~1-2ms) + ONE row's paint + the band blit (~6ms) =
+  ~10ms/key - under the 20/sec typematic: no backlog grows, and
+  any existing drains at ~100 keys/sec: the 2s hold drains in
+  ~0.4s; single scrolls instant; both directions equal. VERIFIED:
+  Makefile.amiga + amigacheck zero-warning (both binaries hunk
+  executables), cc/gcc-16/wcc/mingw + smoke 8/8 (the DOS paths
+  compile identically - the guard's DOS arm unchanged). NEXT
+  HARDWARE PASS: the 211-line C file: held-key scrolling = a
+  smooth roll with NO post-release drain; single scrolls instant.
+
 - 2026-12-14 — THE AMIGA BACKEND, round ten: THE RUN COLLECTOR
   (the maintainer's report: a 211-line C file scrolls down in
   200-300ms felt, up-scroll "snappier" ~100ms). THE DECODE: the
