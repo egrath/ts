@@ -1653,8 +1653,14 @@ void ts_delete_line (int w)
 	}
 	run_flush ();
 	top = wrow[w];				/* the shift's reference row */
-	ScrollRaster (&orp, 0, -(long) the_font->tf_YSize,
-		0, (long) (rorg[w] * the_font->tf_YSize),
+	/* THE SIGN: positive DY moves the content UP (the argument is
+	 * the view's pan, not the content's travel - the round-eleven
+	 * inversion, caught by the hardware's "line 1 drifting down"
+	 * signature); the rectangle STARTS at the reference row: the
+	 * mid-screen dtoeos/dinsln shifts must not move the rows
+	 * above the cursor. */
+	ScrollRaster (&orp, 0, (long) the_font->tf_YSize,
+		0, (long) ((rorg[w] + top) * the_font->tf_YSize),
 		(long) the_window->Width - 1,
 		(long) ((rorg[w] + wrows[w]) * the_font->tf_YSize) - 1);
 	for (r = top; r < wrows[w] - 1; r++)	/* the shadow shifts up */
@@ -1703,8 +1709,11 @@ void ts_insert_line (int w)
 	memset (shadow_c[w] + top * TS_COLS, ' ', (size_t) TS_COLS);
 	memset (shadow_a[w] + top * TS_COLS, 0,
 		(size_t) TS_COLS * sizeof (unsigned));
-	ScrollRaster (&orp, 0, (long) the_font->tf_YSize,
-		0, (long) (rorg[w] * the_font->tf_YSize),
+	/* THE SIGN: negative DY moves the content DOWN (see the note
+	 * in ts_delete_line); the rectangle starts at the reference
+	 * row. */
+	ScrollRaster (&orp, 0, -(long) the_font->tf_YSize,
+		0, (long) ((rorg[w] + top) * the_font->tf_YSize),
 		(long) the_window->Width - 1,
 		(long) ((rorg[w] + wrows[w]) * the_font->tf_YSize) - 1);
 	if (drawn && dwin == w && drow >= top)

@@ -3013,3 +3013,22 @@ VERIFIED: zero-warning builds + amigacheck + cc/gcc-16/wcc/mingw +
 smoke 8/8 (the DOS paths compile identically). NEXT: the 211-line
 file on the A1200: held-key scrolling = a smooth roll, NO post-
 release drain.
+
+== 2026-12-14 - the Amiga backend, round twelve: the ScrollRaster sign ==
+
+The maintainer's surgical report: "line 1".."line 28" visible, one
+cursor-down - first row blank, second "line 1", last "line 29" over
+"line 26"; each press adds a blank, "line 1" drifts down. DECODE: the
+pattern (blanks accumulating at top, "line 1" drifting down, the
+exposed-row paint over the drift) proves the shift ran the WRONG WAY:
+the content moved DOWN on a delete-shift. ROOT: the ScrollRaster DY
+convention INVERTED from my assumption - POSITIVE DY = content up
+(the argument is the view's pan); my delete passed -fy (down!) and
+insert +fy (up!) - every dscrlup press looked like an insert plus a
+paint-over. FIX: the signs flip (delete +fy, insert -fy) AND the
+shift rectangle starts at the reference row (yMin = (rorg+wrow)*fy):
+the mid-screen dtoeos/dinsln shifts must not move the rows above the
+cursor (the shadow loops already respected it; the pixel shift now
+agrees). Round eleven's exposed-row paints/block-follow/one-line path
+unchanged. VERIFIED: zero-warning builds + amigacheck + cc + smoke
+8/8. NEXT: the exact scenario re-tested + the mid-screen ^Y/RETURN.

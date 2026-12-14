@@ -318,6 +318,35 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-14 — THE AMIGA BACKEND, round twelve: THE SCROLL DIRECTION
+  FIXED (the maintainer's surgical report: "line 1".."line 28"
+  visible, one cursor-down - first row blank, second row "line 1",
+  the last row "line 29" OVER "line 26"; each press adds a blank
+  and drifts "line 1" down). THE DECODE: the observed pattern (the
+  blanks ACCUMULATING at the top, "line 1" DRIFTING DOWN, the
+  exposed-row paint overwriting the drift's second-to-last) proves
+  the shift ran the WRONG WAY: the content moved DOWN on a delete-
+  shift. THE ROOT: the ScrollRaster DY convention is INVERTED from
+  my assumption - POSITIVE DY moves the content UP (the argument
+  is the view's pan, not the content's travel); my ts_delete_line
+  passed -fy (content down) and ts_insert_line +fy (content up) -
+  both backwards, which is why every dscrlup press looked like an
+  insert plus a paint-over. THE FIX: the signs flip (delete = +fy,
+  insert = -fy) AND the shift rectangle now STARTS at the
+  reference row (yMin = (rorg + wrow) * fy): the mid-screen
+  dtoeos/dinsln shifts (the ^Y erase-line, RETURN insert at a
+  cursor mid-screen) must not move the rows ABOVE the cursor -
+  the shadow's memmove loops already respected the reference row;
+  the pixel shift now agrees. The rest of round eleven (the
+  exposed-row paints, the drawn-block follow, the one-line ^X
+  path) unchanged - they were designed for the intended
+  directions. VERIFIED: Makefile.amiga + amigacheck zero-warning
+  (the hunk executable), cc + smoke 8/8 (io_amiga.c only). NEXT
+  HARDWARE PASS: the exact scenario - "line 1".."line 28", one
+  down = "line 2".."line 29" (nothing blank, nothing drifting);
+  the up-scroll; a mid-screen ^Y and RETURN (the reference-row
+  rectangle).
+
 - 2026-12-14 — THE AMIGA BACKEND, round eleven: THE HARDWARE
   SCROLL (the maintainer's report: the run collector helped, but
   holding cursor-down for 2s then releasing keeps scrolling for
