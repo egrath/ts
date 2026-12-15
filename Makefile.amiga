@@ -96,6 +96,6 @@ $(BUILDDIR)/files.o : $(SRCDIR)/files.c $(SRCDIR)/ts.h
 	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
 	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c $(SRCDIR)/files.c -o $@
 
-$(BUILDDIR)/io_amiga.o : $(SRCDIR)/io_amiga.c $(SRCDIR)/ts.h
+$(BUILDDIR)/io_amiga.o : $(SRCDIR)/io_amiga.c $(SRCDIR)/ts.h $(SRCDIR)/version.h
 	@test -d $(BUILDDIR) || mkdir -p $(BUILDDIR)
 	VBCC=$(VBCC) PATH=$(VBCC)/bin:$$PATH $(VC) $(CFLAGS) -c -DAMIGA $(SRCDIR)/io_amiga.c -o $@

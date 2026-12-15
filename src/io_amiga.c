@@ -76,6 +76,7 @@
 #include <inline/intuition_protos.h>
 #include <inline/graphics_protos.h>
 #include <inline/keymap_protos.h>
+#include "version.h"				/* tsrev: the About text */
 
 /* The library bases (the NDK's global-base convention - see the
  * file header): the proto headers declare them as externs with
@@ -203,6 +204,11 @@ int	TS_LINES = 24;			/* opened window's geometry      */
  * ^K then L: the core processes them exactly as keyboard input,
  * the macro recorder included). The labels render left-aligned and
  * the shortcuts right-aligned via the two-element IntuiText chain. */
+/* The menudata sentinels: nkeys values that mean "not a key
+ * injection" - the separator renders as the classic thin disabled
+ * bar (unpickable), the About opens the native requester. */
+#define MENU_SEP	(-1)
+#define MENU_ABOUT	(-2)
 struct menudata {
 	char		*label;
 	char		*shortcut;
@@ -220,6 +226,8 @@ static struct menudata menu_proj[] = {
 	{ "Save, Load new",	"^K-D",	2, { 0x0B, 'D' } },
 	{ "Help",		"^J",	1, { 0x0A, 0 } },
 	{ "Abort & Quit",	"^K-Q",	2, { 0x0B, 'Q' } },
+	{ "",			"",	MENU_SEP, { 0, 0 } },
+	{ "About",		"",	MENU_ABOUT, { 0, 0 } },
 	{ NULL, NULL, 0, { 0, 0 } }
 };
 static struct menudata menu_goto[] = {
@@ -277,8 +285,8 @@ static struct menudata menu_macro[] = {
 	{ NULL, NULL, 0, { 0, 0 } }
 };
 
-static char		*menu_titles[7] = { "Project", "Goto", "Edit",
-				"Format", "Block", "Search", "Macro" };
+static char		*menu_titles[7] = { "Project  ", "Goto  ", "Edit  ",
+				"Format  ", "Block  ", "Search  ", "Macro  " };
 static struct menudata	*menu_items[7] = { menu_proj, menu_goto,
 				menu_edit, menu_format, menu_block,
 				menu_search, menu_macro };
@@ -305,6 +313,7 @@ static void fifo_push (int k);
 static void the_pump (int block);
 static void the_translate (UWORD code, ULONG qual, struct InputEvent *ie);
 static void build_menus (void);
+static void the_about (void);
 static int n_menuwidth;
 
 /* #######################################################################
@@ -357,7 +366,40 @@ static void build_menus (void)
 		items = the_mitems[m];
 		for (i = 0; menu_items[m][i].label != NULL; i++)
 		{
+			items[i].NextItem =
+				(menu_items[m][i + 1].label != NULL)
+				? &items[i + 1] : NULL;
+			items[i].LeftEdge = 0;
+			items[i].TopEdge = (WORD) (i * itemh);
+			items[i].Width = (WORD) wpx;
+			items[i].MutualExclude = 0;
+			items[i].Command = 0;
+			items[i].SubItem = NULL;
+			items[i].NextSelect = 0;
 			texts = &the_mtexts[m][i][0];
+			if (menu_items[m][i].nkeys == MENU_SEP)
+			{
+				/* The classic separator: a thin DISABLED
+				 * item renders as the shaded bar - and
+				 * a disabled item is unpickable, so the
+				 * MENUPICK path never sees it. */
+				items[i].Height = 2;
+				items[i].Flags = ITEMTEXT;
+				items[i].ItemFill = (APTR) texts;
+				items[i].SelectFill = NULL;
+				texts[0].NextText = NULL;
+				texts[0].DrawMode = JAM1;
+				texts[0].FrontPen = 0;
+				texts[0].BackPen = 0;
+				texts[0].LeftEdge = 0;
+				texts[0].TopEdge = 0;
+				texts[0].IText = (UBYTE *) "";
+				continue;
+			}
+			items[i].Height = (WORD) itemh;
+			items[i].Flags = ITEMTEXT | ITEMENABLED | HIGHCOMP;
+			items[i].ItemFill = (APTR) texts;
+			items[i].SelectFill = NULL;
 			texts[0].NextText = &texts[1];
 			texts[0].DrawMode = JAM2;
 			texts[0].FrontPen = 0;
@@ -375,19 +417,6 @@ static void build_menus (void)
 			texts[1].TopEdge = (itemh - the_font->tf_YSize) / 2;
 			texts[1].IText =
 				(UBYTE *) menu_items[m][i].shortcut;
-			items[i].NextItem = (menu_items[m][i + 1].label != NULL)
-				? &items[i + 1] : NULL;
-			items[i].LeftEdge = 0;
-			items[i].TopEdge = (WORD) (i * itemh);
-			items[i].Width = (WORD) wpx;
-			items[i].Height = (WORD) itemh;
-			items[i].Flags = ITEMTEXT | ITEMENABLED | HIGHCOMP;
-			items[i].MutualExclude = 0;
-			items[i].ItemFill = (APTR) texts;
-			items[i].SelectFill = NULL;
-			items[i].Command = 0;
-			items[i].SubItem = NULL;
-			items[i].NextSelect = 0;
 		}
 		the_menus[m].NextMenu =
 			(m + 1 < MENU_COUNT) ? &the_menus[m + 1] : NULL;
@@ -403,6 +432,38 @@ static void build_menus (void)
 		runx += the_menus[m].Width;
 	}
 	SetMenuStrip (the_window, &the_menus[0]);
+}
+/* #######################################################################
+ * static void the_about (void)
+ * purpose:
+ *     The Project menu's About: the V36 system requester (modal
+ *     over whatever state the core is parked in - the EasyRequest
+ *     machinery runs its own input loop, the parked read simply
+ *     waits) with the version line and the project URL, one OK
+ *     gadget.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     The version comes from version.h (tsrev - the same string
+ *     the info screen shows; the Makefile dependency keeps the
+ *     object honest across version bumps). No key injection: the
+ *     core's parked read and state are untouched.
+ * ####################################################################### */
+static void the_about (void)
+{
+	struct EasyStruct	es;
+	APTR			args[1];
+
+	es.es_StructSize = (ULONG) sizeof (struct EasyStruct);
+	es.es_Flags = 0;
+	es.es_Title = (UBYTE *) "About TextStar";
+	es.es_TextFormat = (UBYTE *)
+		"TextStar Version %s (Amiga)\nhttps://github.com/egrath/ts";
+	es.es_GadgetFormat = (UBYTE *) "OK";
+	args[0] = (APTR) tsrev;			/* the %s: a char pointer */
+	EasyRequestArgs (the_window, &es, NULL, args);
 }
 /* #######################################################################
  * static void the_fatal (char *why)
@@ -1832,6 +1893,14 @@ static void the_pump (int block)
 				if (mn < MENU_COUNT && ni < ITEM_MAX
 					&& menu_items[mn][ni].label != NULL)
 				{
+					if (menu_items[mn][ni].nkeys
+						== MENU_ABOUT)
+					{
+						the_about ();	/* the native
+								 * requester: no
+								 * keys, no escape */
+						continue;
+					}
 					if (the_context != CTX_MAIN)
 					{
 						fifo_push (0x15);

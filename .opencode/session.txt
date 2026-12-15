@@ -3049,3 +3049,18 @@ ScrollRaster). THE OPEN ITEMS: the German-keyboard AltGr layers
 (parked in Known issues - real-hardware test first); the polish
 checklist in io_amiga.c's header (the Ctrl-key sweep details, the
 stack under a big file, the do_shell round-trip).
+
+== 2026-12-15 - the Amiga menu's About item ==
+
+The maintainer's work order: a separator + an "About" item at the
+Project menu's end; the pick shows a modal window ("TextStar Version
+0.9 (Amiga)" + the GitHub URL + OK). DESIGN: the V36 EasyRequestArgs
+system requester (one EasyStruct: title/text/gadget-format; the %s
+from version.h's tsrev - the info screen's own string; Intuition
+runs the modal loop) - called DIRECTLY from the pump's MENUPICK case
+(no key injection, no ^U escape: the requester is modal over any
+parked state). The entries ride the menudata table via the sentinel
+nkeys values (MENU_SEP/MENU_ABOUT); the separator = the classic thin
+DISABLED item (unpickable). The maintainer's spacing edit (the
+trailing-space title padding) rides along. VERIFIED: zero-warning
+builds + amigacheck + all six gates + smoke 8/8.

@@ -318,6 +318,30 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round thirteen: THE ABOUT ITEM
+  (the maintainer's work order: a separator and an "About" item
+  at the END of the Project menu; the pick shows a modal window
+  with "TextStar Version 0.9 (Amiga)" + the project URL and one
+  OK button). THE DESIGN: the V36 EasyRequestArgs system
+  requester (the period-correct primitive - a modal requester
+  from one EasyStruct: the title, the two text lines via %s from
+  version.h's tsrev - the SAME string the info screen shows - and
+  the "OK" gadget format; Intuition runs the modal input loop).
+  NO KEY INJECTION for this item: it is not a ^K-style command -
+  the pump's MENUPICK case calls the_about() DIRECTLY, the
+  core's parked read simply waits (the requester is modal over
+  whatever state the core is in: main, help, prompt - no ^U
+  escape needed, no state touched). THE MENU ENTRIES ride the
+  menudata table via two sentinel nkeys values (MENU_SEP -1 /
+  MENU_ABOUT -2): no struct change, no rewriting the 45 rows.
+  The SEPARATOR = the classic Intuition idiom: a thin (2px)
+  DISABLED item renders as the shaded bar and is unpickable,
+  so the MENUPICK path never sees it. The maintainer's own
+  spacing edit (the trailing-space title padding) rides along
+  in the same commit. VERIFIED: Makefile.amiga + amigacheck
+  zero-warning (the hunk executable), cc/gcc-16/wcc/mingw/
+  vmscheck + smoke 8/8 (io_amiga.c + Makefile.amiga only).
+
 - 2026-12-14 — THE AMIGA BACKEND, round twelve: THE SCROLL DIRECTION
   FIXED (the maintainer's surgical report: "line 1".."line 28"
   visible, one cursor-down - first row blank, second row "line 1",
