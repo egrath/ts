@@ -318,6 +318,40 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round eighteen: the DTOEOS TAIL
+  REPAINT (the maintainer: Enter to line 40, type "test", backspace
+  back to the beginning - a BLACK BLOCK 5 chars wide below the
+  [EOF] marker). THE DECODE, honestly incomplete: the walk's
+  boundary crossings are clean dpages (rounds 16/17), the mid-
+  screen joins' shift arithmetic self-consistent, the marker's
+  pixels ride each shift correctly - but the CARRIER of the
+  artifact is structural: the round-eleven AMIGA dtoeos branch
+  painted ONLY the single exposed bottom row after the shift -
+  any stale pixels below the cursor RIDE the shift up one row per
+  join, and the single-bottom-row paint never cleans them: a bold
+  [EOF]-shaped region (5 chars = exactly the marker's width)
+  introduced once anywhere rides up and parks below the true
+  marker, surviving every join (the round-seventeen empty-document
+  test couldn't see the class: every row renders blank). The
+  creation event (the best candidate: the cursor-block/marker
+  interaction at the bottom-row join - the block complements the
+  marker's first cell, the shift moves the complemented pixels,
+  the bookkeeping and the next draw disagree) was NOT pinned
+  off-hardware - and the fix doesn't need it to be. THE FIX: the
+  AMIGA dtoeos branch paints THE TAIL after the shift:
+  disp_page (txt_x, scr_xend) - the non-DOS path's paint - the
+  stale pixels below the cursor corrected on EVERY join; the ride
+  mechanism dies regardless of the creator; the collected runs
+  keep it to a few ms; the single-bottom-row paint is subsumed.
+  The companion note: the dinsln insert has the SYMMETRIC
+  theoretical hole (stale pixels riding DOWN), but no creation
+  event was found and the RETURN testing has been clean - it
+  stays WATCHED, not changed. VERIFIED: Makefile.amiga +
+  amigacheck zero-warning, cc/gcc-16/wcc/mingw + smoke 8/8
+  (display.c's AMIGA branch only). NEXT HARDWARE PASS: the exact
+  scenario (Enter to 40, "test", backspace back) - ONE [EOF],
+  nothing below it.
+
 - 2026-12-15 — THE AMIGA BACKEND, round seventeen: the MIRROR GATE
   (the maintainer: the down-scroll clean now, but the backspace
   walk back to line 1 shows TWO [EOF]: the correct one at line 1

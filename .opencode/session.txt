@@ -3129,3 +3129,24 @@ conversion gets the AMIGA-only dnothing guard; the other platforms
 compile identically. VERIFIED: zero-warning builds + amigacheck +
 all gates + smoke 8/8. NEXT: the full walk down-and-back on the
 A1200: ONE [EOF], no ghosts.
+
+== 2026-12-15 - the Amiga backend, round eighteen: the dtoeos tail repaint ==
+
+The maintainer: Enter to line 40, "test", backspace back to the
+beginning - a BLACK BLOCK 5 chars wide below the [EOF] marker. DECODE
+(honestly incomplete): the boundary crossings clean (rounds 16/17),
+the mid-screen joins' shift arithmetic self-consistent - but the
+CARRIER is structural: the AMIGA dtoeos branch painted ONLY the
+exposed bottom row after the shift - stale pixels below the cursor
+RIDE the shift up one row per join, never cleaned (the round-17
+empty-document test was blind to the class: every row renders blank).
+The creation event (the cursor-block/marker interaction at the
+bottom-row join is the candidate) was NOT pinned off-hardware - the
+fix doesn't need it. FIX: the AMIGA dtoeos paints THE TAIL
+(disp_page(txt_x, scr_xend) - the non-DOS paint) after the shift:
+staleness corrected on every join; the ride dies regardless of the
+creator; the collected runs keep it cheap; the single-bottom-row
+paint subsumed. COMPANION: the dinsln's symmetric ride-down hole
+stays WATCHED (no creation event found, the RETURN testing clean).
+VERIFIED: zero-warning builds + amigacheck + all gates + smoke 8/8.
+NEXT: the exact scenario - ONE [EOF], nothing below it.

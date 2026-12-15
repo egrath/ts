@@ -1087,12 +1087,15 @@ void display (void)
 					 * at the cursor's own row (the deleted
 					 * line's row); the shift IS the update */
 #ifdef AMIGA
-		disp_page (scr_xend, scr_xend);	/* the exposed bottom row: the
-						 * shift leaves it blank (the
-						 * curses platforms repaint it
-						 * from the window buffer at
-						 * wrefresh; the Amiga paints
-						 * it here) */
+		/* The TAIL REPAINT (round seventeen's lesson, the
+		 * other direction): the Amiga's flat window has no
+		 * curses buffer for the post-shift refresh - any
+		 * stale pixels below the cursor would RIDE the shift
+		 * up one row per join and never get cleaned by the
+		 * single exposed-row paint (the [EOF]-shaped ghost
+		 * below the marker). The tail corrects them all; the
+		 * collected runs keep it to a few ms. */
+		disp_page (txt_x, scr_xend);
 #endif
 #else
 		/* The ncurses hardware delete desyncs the display at the
