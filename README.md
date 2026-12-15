@@ -177,8 +177,10 @@ topaz 8) with one borderless window **and the classic Intuition
 menu strip in the screen's drag bar** (Project, Goto, Edit,
 Format, Block, Search, Macro — each item injects its `^K-S`-style
 key sequence exactly as if typed, and works from prompts and help
-screens via a conditional `^U` escape); the screen drags by its
-bar like any custom-screen application. Text is LF-native, so no
+screens via a conditional `^U` escape; the Project menu ends with
+a separator bar and an **About** requester showing the version
+and the project URL); the screen drags by its bar like any
+custom-screen application. Text is LF-native, so no
 line-ending translation exists at all. Rendering is double-
 buffered (one blitter blit per update, the runs collected, the
 scrolls hardware-shifted via `ScrollRaster`) — smooth on an

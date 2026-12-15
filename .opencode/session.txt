@@ -3150,3 +3150,18 @@ paint subsumed. COMPANION: the dinsln's symmetric ride-down hole
 stays WATCHED (no creation event found, the RETURN testing clean).
 VERIFIED: zero-warning builds + amigacheck + all gates + smoke 8/8.
 NEXT: the exact scenario - ONE [EOF], nothing below it.
+
+== 2026-12-15 - the Amiga menu/scroll rounds closed (the hardware pass verdict) ==
+
+The maintainer's verdict after rounds 13-18: "looks good" - the
+About requester + the separator bar work; the [EOF]-convoy class
+fenced on both sides (rounds 16/17/18: the pure-view gates + the
+dtoeos tail repaint); scrolling fast and clean. DOCUMENTATION
+CLOSED: README's Amiga section carries the menu strip, the
+About requester, the separator and the rendering architecture;
+the decisions log carries rounds 13-18; the parked item (the
+German-keyboard AltGr layers) stays in Known issues; io_amiga.c's
+header checklist carries the polish layer (the Ctrl-key sweep
+details, the stack, the do_shell round-trip). MASTER carries
+everything (the amigamenu branch merged at e403236; rounds 14-18
+landed on master directly).
