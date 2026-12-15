@@ -302,8 +302,7 @@ static struct menudata	*menu_items[7] = { menu_proj, menu_goto,
 static struct Menu	the_menus[MENU_COUNT];
 static struct MenuItem	the_mitems[MENU_COUNT][ITEM_MAX];
 static struct IntuiText	the_mtexts[MENU_COUNT][ITEM_MAX][2];
-static struct Border	the_mseps[MENU_COUNT];	/* the separators' fills */
-static WORD		the_msep_xy[MENU_COUNT][4];	/* their vectors */
+static char		the_sep_text[96];	/* the separator's dash run */
 
 static void the_fatal (char *why);
 static void the_geometry (void);
@@ -386,28 +385,41 @@ static void build_menus (void)
 			texts = &the_mtexts[m][i][0];
 			if (menu_items[m][i].nkeys == MENU_SEP)
 			{
-				/* The classic separator: a thin item
-				 * whose fill is a BORDER - a line
-				 * across the pull-down's width - and
-				 * DISABLED: unpickable, and Intuition
-				 * ghosts it into the dithered bar
-				 * (the Workbench look; ITEMTEXT clear
-				 * = a graphical fill). */
-				items[i].Height = 4;
-				items[i].Flags = 0;
-				the_msep_xy[m][0] = 0;
-				the_msep_xy[m][1] = 1;
-				the_msep_xy[m][2] = (WORD) (wpx - 1);
-				the_msep_xy[m][3] = 1;
-				the_mseps[m].LeftEdge = 0;
-				the_mseps[m].TopEdge = 1;
-				the_mseps[m].FrontPen = 0;
-				the_mseps[m].BackPen = 0;
-				the_mseps[m].DrawMode = JAM1;
-				the_mseps[m].Count = 2;
-				the_mseps[m].XY = the_msep_xy[m];
-				the_mseps[m].NextBorder = NULL;
-				items[i].ItemFill = (APTR) &the_mseps[m];
+				/* The classic separator: a DISABLED text
+				 * item whose label is a run of dashes
+				 * spanning the pull-down - the SAME
+				 * rendering machinery as the working
+				 * items, so it cannot fail to draw,
+				 * and the disabled item's ghost
+				 * pattern over the run gives the
+				 * dithered Workbench bar. (The
+				 * Border-fill route rendered nothing
+				 * on the target - abandoned after two
+				 * strikes.) */
+				int	d;
+
+				for (d = 0;
+				     d < (wpx - 8)
+					/ (int) the_font->tf_XSize
+				     && d < (int) sizeof (the_sep_text) - 1;
+				     d++)
+				{
+					the_sep_text[d] = '-';
+				}
+				the_sep_text[d] = 0;
+				items[i].Height = (WORD) itemh;
+				items[i].Flags = ITEMTEXT;	/* disabled:
+								 * unpickable,
+								 * ghosted */
+				texts[0].NextText = NULL;
+				texts[0].DrawMode = JAM2;
+				texts[0].FrontPen = 0;
+				texts[0].BackPen = 1;
+				texts[0].LeftEdge = 4;
+				texts[0].TopEdge =
+					(itemh - the_font->tf_YSize) / 2;
+				texts[0].IText = (UBYTE *) the_sep_text;
+				items[i].ItemFill = (APTR) texts;
 				items[i].SelectFill = NULL;
 				continue;
 			}
@@ -1906,9 +1918,13 @@ static void the_pump (int block)
 
 				ReplyMsg ((struct Message *) im);
 				if (mn < MENU_COUNT && ni < ITEM_MAX
-					&& menu_items[mn][ni].label != NULL
-					&& menu_items[mn][ni].nkeys > 0)
+					&& menu_items[mn][ni].label != NULL)
 				{
+					/* The About FIRST: its sentinel
+					 * (-2) must not fall into the
+					 * inject fence below (the round-
+					 * fifteen nkeys>0 guard excluded
+					 * it - the About died). */
 					if (menu_items[mn][ni].nkeys
 						== MENU_ABOUT)
 					{
@@ -1917,16 +1933,25 @@ static void the_pump (int block)
 								 * keys, no escape */
 						continue;
 					}
-					if (the_context != CTX_MAIN)
+					/* The inject path, fenced: only
+					 * real key sequences (the
+					 * separator's -1 never reaches
+					 * here - a disabled item is
+					 * unpickable - but the fence
+					 * stays defensive). */
+					if (menu_items[mn][ni].nkeys > 0)
 					{
-						fifo_push (0x15);
-					}
-					for (j = 0;
-					     j < menu_items[mn][ni].nkeys;
-					     j++)
-					{
-						fifo_push (
-						  menu_items[mn][ni].keys[j]);
+						if (the_context != CTX_MAIN)
+						{
+							fifo_push (0x15);
+						}
+						for (j = 0;
+						     j < menu_items[mn][ni].nkeys;
+						     j++)
+						{
+							fifo_push (
+							  menu_items[mn][ni].keys[j]);
+						}
 					}
 				}
 				continue;

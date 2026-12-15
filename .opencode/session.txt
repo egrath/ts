@@ -3088,3 +3088,27 @@ Intuition's line machinery; DISABLED = unpickable + ghosted = the
 dithered classic Workbench bar; 4px box. The pump's MENUPICK gains
 the defensive bound (nkeys > 0). VERIFIED: zero-warning builds +
 amigacheck + cc + smoke 8/8.
+
+== 2026-12-15 - the Amiga backend, round sixteen: the About fence, the dash separator, the [EOF] convoy ==
+
+Three fixes, the maintainer's reports: (1) THE ABOUT DEAD: the
+round-fifteen defensive fence (nkeys > 0) sat in front of the
+MENU_ABOUT check (-2 = excluded) - the reorder: the About first, the
+inject fenced after. (2) THE SEPARATOR: the Border fill rendered
+nothing on the target (two strikes = abandoned) - the fallback: a
+DISABLED text item with a dash run spanning the pull-down (the same
+machinery as the 45 working items, cannot fail), ghosted = the
+dithered Workbench bar. (3) THE [EOF]-CONVOY: RETURN until the marker
+at the last visible line; one more RETURN = TWO markers; each further
+RETURN adds one; the backspace walk shows the convoy. ROOT: the
+round-eleven ONE-LINE scroll shortcut HIJACKED the RETURN (display()'s
+head saw txt_x > scr_xend and overrode dinsln to dscrlup) - a pixel
+shift assumes unchanged buffer rows; the RETURN changed the buffer
+(line 28 WAS the marker row): the old [EOF] pixels rode up stale; the
+fresh bottom painted the marker's new home. FIX: the one-line shortcut
+gated on key_scan's default dnothing (the cursor keys; verified);
+RETURN at the bottom = the full dpage repaint (the pre-round-eleven
+behavior). VERIFIED: zero-warning builds + amigacheck + all gates +
+smoke 8/8 (io_amiga.c + display.c's AMIGA branch only). NEXT: the
+hardware pass - the separator bar + About; RETURN at the boundary =
+ONE marker; the backspace walk clean; held-key scrolling still fast.

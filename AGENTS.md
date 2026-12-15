@@ -318,6 +318,44 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round sixteen: THREE fixes, the
+  maintainer's report (the About dead, the separator still empty,
+  and the [EOF]-replication bug). (1) THE ABOUT: the round-fifteen
+  defensive fence (nkeys > 0) sat IN FRONT of the MENU_ABOUT
+  check - the About's sentinel is -2, the fence excluded it, the
+  About died. FIX: the reorder - the About check FIRST, the inject
+  path fenced after. (2) THE SEPARATOR: the Border-fill route
+  rendered nothing on the target (two strikes = abandoned): the
+  fallback is GUARANTEED by construction - a DISABLED text item
+  whose label is a run of dashes spanning the pull-down (the SAME
+  rendering machinery as the 45 working items), ghosted = the
+  dithered Workbench bar; a static per-run buffer, filled to the
+  menu's width at build time. (3) THE [EOF]-REPLICATION (the
+  maintainer's surgical repro: RETURN until the marker at the last
+  visible line; one more RETURN = TWO markers; each further RETURN
+  adds one; the backspace walk back shows the whole convoy). THE
+  ROOT: the round-eleven ONE-LINE scroll shortcut HIJACKED the
+  RETURN: insert_newline set dinsln, but display()'s head saw
+  txt_x > scr_xend and the AMIGA one-line branch overrode the mode
+  to dscrlup - the pixel shift + the exposed-row paint. A pixel
+  shift assumes every row's pixels still render its line - TRUE
+  for a pure view move (the ^X scroll: the buffer unchanged), but
+  the RETURN CHANGED the buffer: line 28 WAS the marker row; its
+  old [EOF] pixels rode up one row as the "rendering" of a line
+  that was now empty; the fresh bottom painted the marker's new
+  home: TWO markers. Each further RETURN shifted the stale fleet
+  up; the backspace walk never repaints those rows: the convoy.
+  THE FIX: the one-line shortcut fires ONLY for a pure view move -
+  gated on key_scan's default dnothing (the cursor keys; verified:
+  key_scan sets disp_mode = dnothing at its head); a RETURN at the
+  bottom falls to the full dpage repaint (the pre-round-eleven
+  behavior, always correct). VERIFIED: Makefile.amiga + amigacheck
+  zero-warning (the hunk executable), cc/gcc-16/wcc/mingw + smoke
+  8/8 (io_amiga.c + display.c's AMIGA-only branch only). NEXT
+  HARDWARE PASS: the Project menu's separator bar + About; RETURN
+  at the scroll boundary = ONE marker; the backspace walk back
+  clean; held-key scrolling still fast.
+
 - 2026-12-15 — THE AMIGA BACKEND, round fifteen: THE SEPARATOR BAR
   (the maintainer: the About works, but the separator renders
   EMPTY - "in other applications and workbench it looks like

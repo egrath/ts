@@ -1000,14 +1000,17 @@ void display (void)
 	else if (txt_x > scr_xend)		/* Cursor past end of screen? */
 	{
 #ifdef AMIGA
-		if (txt_x == scr_xend + 1)
+		/* The ONE-LINE scroll shortcut: ONLY for a pure view
+		 * move (key_scan's default dnothing - the cursor keys).
+		 * The buffer-changing modes (dinsln: the RETURN/^N
+		 * insert at the bottom) MUST fall through to the full
+		 * dpage repaint: a pixel shift assumes every row's
+		 * pixels still render its line, which a buffer change
+		 * violates (the stale [EOF]-marker class: the old
+		 * marker pixels rode up one row as the "rendering" of
+		 * a line that was no longer the marker row). */
+		if (txt_x == scr_xend + 1 && disp_mode == dnothing)
 		{
-			/* The ONE-LINE scroll: the hardware shift (the
-			 * Amiga's ScrollRaster) instead of the full-page
-			 * repaint - the dscrlup path, the mirror of the
-			 * up-side's one-line dscrldn. Held-key scrolling
-			 * then shifts ~1 row per key instead of
-			 * repainting all 22. */
 			disp_mode = dscrlup;
 			scr_xbeg++;
 			scr_xend = scr_xbeg + editlines - 1;
