@@ -318,6 +318,32 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round seventeen: the MIRROR GATE
+  (the maintainer: the down-scroll clean now, but the backspace
+  walk back to line 1 shows TWO [EOF]: the correct one at line 1
+  and a ghost at line 2, "not reachable" - the cursor cannot go
+  there). THE DECODE: the walk is clean until the ONE top-
+  boundary crossing: the final backspace's dtoeos (the join) is
+  HIJACKED by the pre-existing all-platforms up-side override
+  (scr_xbeg == txt_x + 1 -> dscrldn) - original code whose MEANING
+  changed on the Amiga in round eleven (from a full repaint to a
+  pixel shift). The trace: the marker's pixels sat at row 0 (it
+  WAS line 2); the join empties the document (the marker's true
+  home = line 1); the dscrldn shift inserts at row 0 pushing the
+  OLD marker pixels DOWN to row 1 (the stale "rendering of line
+  2" - a line that no longer exists: the unreachable ghost);
+  the exposed top paints the correct fresh marker at line 1:
+  TWO markers, exactly the report. THE FIX: the mirror gate -
+  the up-side conversion gets the AMIGA-only dnothing guard (the
+  pure view move keeps the fast shift; the buffer-changing
+  arrivals fall to dpage); the other platforms compile
+  identically (their dscrldn is a full repaint, the ungated
+  condition correct). VERIFIED: Makefile.amiga + amigacheck
+  zero-warning, cc/gcc-16/wcc/mingw/vmscheck + smoke 8/8
+  (display.c's AMIGA-only guard only). NEXT HARDWARE PASS: the
+  full walk - down to the boundary, back with backspace - ONE
+  [EOF], no ghosts, no convoy.
+
 - 2026-12-15 — THE AMIGA BACKEND, round sixteen: THREE fixes, the
   maintainer's report (the About dead, the separator still empty,
   and the [EOF]-replication bug). (1) THE ABOUT: the round-fifteen

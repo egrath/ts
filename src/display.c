@@ -986,7 +986,18 @@ void display (void)
 	}
 	else if (txt_x < scr_xbeg)		/* Cursor past top of screen? */
 	{
+#ifdef AMIGA
+		/* The mirror of the down-side gate (round sixteen): the
+		 * one-line dscrldn conversion is for the PURE view move
+		 * only - the buffer-changing dtoeos (a backspace join
+		 * at the top row) must fall to dpage's full repaint,
+		 * or the stale-pixel class returns (the marker's old
+		 * pixels riding the shift down: the [EOF] convoy's
+		 * up-side). */
+		if (scr_xbeg == txt_x + 1 && disp_mode == dnothing)
+#else
 		if (scr_xbeg == txt_x + 1)	/* 1 line? */
+#endif
 		{
 			disp_mode = dscrldn;	/* Scroll down */
 		}

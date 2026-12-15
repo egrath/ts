@@ -3112,3 +3112,20 @@ behavior). VERIFIED: zero-warning builds + amigacheck + all gates +
 smoke 8/8 (io_amiga.c + display.c's AMIGA branch only). NEXT: the
 hardware pass - the separator bar + About; RETURN at the boundary =
 ONE marker; the backspace walk clean; held-key scrolling still fast.
+
+== 2026-12-15 - the Amiga backend, round seventeen: the mirror gate ==
+
+The maintainer: the down-scroll clean, but the backspace walk back
+shows TWO [EOF] (line 1 correct + a ghost at line 2, unreachable).
+DECODE: the ONE top-boundary crossing: the final backspace's dtoeos
+(the join) HIJACKED by the pre-existing all-platforms up-side
+override (scr_xbeg == txt_x + 1 -> dscrldn) - original code whose
+MEANING changed on the Amiga in round eleven (full repaint -> pixel
+shift). TRACE: the marker's pixels at row 0 (line 2); the join
+empties the document; the dscrldn shift pushes the OLD marker pixels
+DOWN to row 1 (the stale unreachable ghost); the exposed top paints
+the fresh marker at line 1: two. FIX: the MIRROR GATE - the up-side
+conversion gets the AMIGA-only dnothing guard; the other platforms
+compile identically. VERIFIED: zero-warning builds + amigacheck +
+all gates + smoke 8/8. NEXT: the full walk down-and-back on the
+A1200: ONE [EOF], no ghosts.
