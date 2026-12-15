@@ -318,6 +318,24 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round fifteen: THE SEPARATOR BAR
+  (the maintainer: the About works, but the separator renders
+  EMPTY - "in other applications and workbench it looks like
+  '~~~~~~~~~~~'"). THE FIX: the separator's fill becomes a BORDER
+  (the MenuItem's ITEMTEXT flag CLEARED = a graphical fill: the
+  autodoc's contract, struct Border verified in the NDK's
+  intuition.h) - a two-point vector line across the pull-down's
+  width, drawn by Intuition's own line machinery; the item stays
+  DISABLED (unpickable) so Intuition ghosts it - the dithered
+  line over the pattern = the classic Workbench separator bar;
+  a little more breathing room (4px box). The pump's MENUPICK
+  gains the defensive bound (nkeys > 0) so a separator can never
+  inject its escape byte even if a future path reached it.
+  VERIFIED: Makefile.amiga + amigacheck zero-warning (the hunk
+  executable), cc + smoke 8/8 (io_amiga.c only). NEXT: the
+  hardware pass - the separator bar visible in the Project
+  pull-down.
+
 - 2026-12-15 — THE AMIGA BACKEND, round fourteen: ITEM_MAX 10 -> 11
   (the maintainer: the About item invisible - "just a blank area
   below Abort & Quit"). THE ROOT: the Project menu is now 11 entries

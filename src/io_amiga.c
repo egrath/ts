@@ -302,6 +302,8 @@ static struct menudata	*menu_items[7] = { menu_proj, menu_goto,
 static struct Menu	the_menus[MENU_COUNT];
 static struct MenuItem	the_mitems[MENU_COUNT][ITEM_MAX];
 static struct IntuiText	the_mtexts[MENU_COUNT][ITEM_MAX][2];
+static struct Border	the_mseps[MENU_COUNT];	/* the separators' fills */
+static WORD		the_msep_xy[MENU_COUNT][4];	/* their vectors */
 
 static void the_fatal (char *why);
 static void the_geometry (void);
@@ -384,21 +386,29 @@ static void build_menus (void)
 			texts = &the_mtexts[m][i][0];
 			if (menu_items[m][i].nkeys == MENU_SEP)
 			{
-				/* The classic separator: a thin DISABLED
-				 * item renders as the shaded bar - and
-				 * a disabled item is unpickable, so the
-				 * MENUPICK path never sees it. */
-				items[i].Height = 2;
-				items[i].Flags = ITEMTEXT;
-				items[i].ItemFill = (APTR) texts;
+				/* The classic separator: a thin item
+				 * whose fill is a BORDER - a line
+				 * across the pull-down's width - and
+				 * DISABLED: unpickable, and Intuition
+				 * ghosts it into the dithered bar
+				 * (the Workbench look; ITEMTEXT clear
+				 * = a graphical fill). */
+				items[i].Height = 4;
+				items[i].Flags = 0;
+				the_msep_xy[m][0] = 0;
+				the_msep_xy[m][1] = 1;
+				the_msep_xy[m][2] = (WORD) (wpx - 1);
+				the_msep_xy[m][3] = 1;
+				the_mseps[m].LeftEdge = 0;
+				the_mseps[m].TopEdge = 1;
+				the_mseps[m].FrontPen = 0;
+				the_mseps[m].BackPen = 0;
+				the_mseps[m].DrawMode = JAM1;
+				the_mseps[m].Count = 2;
+				the_mseps[m].XY = the_msep_xy[m];
+				the_mseps[m].NextBorder = NULL;
+				items[i].ItemFill = (APTR) &the_mseps[m];
 				items[i].SelectFill = NULL;
-				texts[0].NextText = NULL;
-				texts[0].DrawMode = JAM1;
-				texts[0].FrontPen = 0;
-				texts[0].BackPen = 0;
-				texts[0].LeftEdge = 0;
-				texts[0].TopEdge = 0;
-				texts[0].IText = (UBYTE *) "";
 				continue;
 			}
 			items[i].Height = (WORD) itemh;
@@ -1896,7 +1906,8 @@ static void the_pump (int block)
 
 				ReplyMsg ((struct Message *) im);
 				if (mn < MENU_COUNT && ni < ITEM_MAX
-					&& menu_items[mn][ni].label != NULL)
+					&& menu_items[mn][ni].label != NULL
+					&& menu_items[mn][ni].nkeys > 0)
 				{
 					if (menu_items[mn][ni].nkeys
 						== MENU_ABOUT)

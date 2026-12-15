@@ -3076,3 +3076,15 @@ rendered correctly (the thin 2px disabled bar). LESSON: amigacheck
 compiles and links but cannot catch an out-of-bounds STATIC array
 write - the data shape is the hardware pass's territory. VERIFIED:
 zero-warning builds + amigacheck + cc + smoke 8/8.
+
+== 2026-12-15 - the Amiga menu, round three: the separator bar ==
+
+The maintainer: the About works, but the separator renders EMPTY -
+"other applications and workbench look like '~~~~~~~~~~~'". FIX: the
+separator's fill = a BORDER (ITEMTEXT cleared = a graphical fill, the
+autodoc's contract; struct Border verified in the NDK's intuition.h):
+a two-point vector line across the pull-down's width, drawn by
+Intuition's line machinery; DISABLED = unpickable + ghosted = the
+dithered classic Workbench bar; 4px box. The pump's MENUPICK gains
+the defensive bound (nkeys > 0). VERIFIED: zero-warning builds +
+amigacheck + cc + smoke 8/8.
