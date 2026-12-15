@@ -291,7 +291,12 @@ static struct menudata	*menu_items[7] = { menu_proj, menu_goto,
 				menu_edit, menu_format, menu_block,
 				menu_search, menu_macro };
 #define MENU_COUNT	7
-#define ITEM_MAX	10		/* the Edit menu's size */
+#define ITEM_MAX	11		/* the Project menu's size (9 + the
+					 * separator + About) - was 10 (the
+					 * Edit menu): the About item at
+					 * index 10 wrote past the_mitems'
+					 * end (the gate cannot catch an
+					 * out-of-bounds static write) */
 #define ITEM_H_PAD	2		/* the item box's vertical pad */
 
 static struct Menu	the_menus[MENU_COUNT];

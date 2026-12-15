@@ -3064,3 +3064,15 @@ nkeys values (MENU_SEP/MENU_ABOUT); the separator = the classic thin
 DISABLED item (unpickable). The maintainer's spacing edit (the
 trailing-space title padding) rides along. VERIFIED: zero-warning
 builds + amigacheck + all six gates + smoke 8/8.
+
+== 2026-12-15 - the Amiga menu, round two: ITEM_MAX 10 -> 11 ==
+
+The maintainer: the About item invisible ("just a blank area below
+Abort & Quit"). ROOT: the Project menu is now 11 entries but ITEM_MAX
+was 10 (the Edit menu's size): the About at index 10 wrote past
+the_mitems' end (the NextItem chain into garbage; nothing rendered)
+and the pump's bound check would ignore the pick. The separator
+rendered correctly (the thin 2px disabled bar). LESSON: amigacheck
+compiles and links but cannot catch an out-of-bounds STATIC array
+write - the data shape is the hardware pass's territory. VERIFIED:
+zero-warning builds + amigacheck + cc + smoke 8/8.

@@ -318,6 +318,20 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-15 — THE AMIGA BACKEND, round fourteen: ITEM_MAX 10 -> 11
+  (the maintainer: the About item invisible - "just a blank area
+  below Abort & Quit"). THE ROOT: the Project menu is now 11 entries
+  (9 + separator + About) but ITEM_MAX was 10 (sized for the Edit
+  menu, the previous biggest): the About item at index 10 wrote
+  PAST the_mitems' end (the NextItem chain pointed into garbage;
+  Intuition rendered nothing) and the pump's MENUPICK bound check
+  (ni < ITEM_MAX) would have ignored its pick anyway. The separator
+  itself rendered correctly (the thin 2px disabled bar - the "blank
+  area"). THE LESSON: amigacheck compiles and links but cannot
+  catch an out-of-bounds STATIC array write - the data shape is
+  the hardware pass's territory. VERIFIED: Makefile.amiga +
+  amigacheck zero-warning, cc + smoke 8/8 (io_amiga.c only).
+
 - 2026-12-15 — THE AMIGA BACKEND, round thirteen: THE ABOUT ITEM
   (the maintainer's work order: a separator and an "About" item
   at the END of the Project menu; the pick shows a modal window
