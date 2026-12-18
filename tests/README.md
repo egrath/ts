@@ -1,9 +1,10 @@
 # tests/
 
 - `smoke.sh` — the pty-driven smoke tests (`sh tests/smoke.sh`, expect +
-  xxd + python3): eight round-trip tests against `build/ts`, run after
-  every change. Test 8 checks the SCREEN (the vt.py replay below),
-  not just the saved files.
+  xxd + python3): nine round-trip tests against `build/ts`, run after
+  every change. Tests 8 and 9 check the SCREEN (the vt.py replay
+  below), not just the saved files — 9 is the place-marker grid
+  (drop, the ride, death by deletion with the bell as the witness).
 
 ## Display-verification tooling
 

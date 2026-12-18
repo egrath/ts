@@ -68,6 +68,7 @@ Quick menu (^Q)
 ^Q C or PgDn   Cursor to the end of the file (last line, last column)
 ^Q I           Go to a line number (prompted); cursor to column 1.
                Example: ^Q I  42 RETURN  puts the cursor on line 42
+^Q n           Jump to place marker n (0-9) - see Place markers
 ^Q Y           Delete to the end of the line: "hello| world" ->
                "hello|"
 ^Q V           Insert mode on/off (the status line shows INS/OVR)
@@ -249,6 +250,7 @@ Settings and screen
 ^O L    Repaint the screen
 ^K I    Info screen: version, file, cursor, memory usage, terminal,
         right margin, tab width, macro steps
+^K n    Drop place marker n (0-9) - see Place markers
 
 Memory model: the working buffer is fixed for the session - a new
 file holds about 99,970 bytes, a loaded file its size plus 100,000.
@@ -301,8 +303,26 @@ also stops when the cursor reaches the end of the text - a file
 ending with a RETURN keeps a newline byte past the last line's
 end, so a cursor-walking macro needs ESC to stop there.
 
-Help
-----
+Place markers
+-------------
+Ten markers, numbered 0 to 9. ^K n drops marker n onto the character
+right of the cursor (silent); ^Q n jumps back so the cursor sits
+immediately before that same character - the exact drop position,
+column included. Example: with "one|two", ^K 1 anchors marker 1 to
+the "t"; after editing elsewhere, ^Q 1 returns the cursor to
+"one|two".
+
+A marker is anchored to its character, not to a position: it rides
+the character through every edit (insertions, deletions around it,
+reformatting, block moves) and dies when the character is deleted -
+by any of ^G, Backspace, ^T, ^Y, ^Q Y, a block delete/move or a
+replace. Undo (^U) restores the character but not the marker.
+Dropping again moves the marker. A new session or ^K L clears all
+ten; ^K R (read block) keeps them. The [EOF] marker is a legal
+anchor (a marker dropped there lasts until the file is reloaded).
+Markers live in the editor only - the file on disk never contains
+them.
+
 Help
 ----
 ^J      Help. The main menu offers: K for block and file commands,

@@ -197,6 +197,11 @@ extern	char	*blk_beg, 		/* Marked block: begins at blk_beg, */
 				*tblk_beg,	/* the temporaries while the block  */
 				*tblk_end;	/* is being moved/resized           */
 
+extern	char	*pmark[10];		/* Place markers: ^K 0-9 drops one  */
+					/* onto the next character, ^Q 0-9  */
+					/* jumps back to it; each anchors   */
+					/* to its byte and dies with it     */
+
 #define TXTNAME_SIZE (PATH_MAX + FILENAME_MAX + 1)
 extern	char	txtname[TXTNAME_SIZE];		/* Current filename */
 

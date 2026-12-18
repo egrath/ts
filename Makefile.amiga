@@ -21,7 +21,7 @@ VBCC	= $(HOME)/opt/vbcc
 VC	= $(VBCC)/bin/vc
 NDKINC	= $(VBCC)/NDK_3.9/Include/include_h
 NDKLIB	= $(VBCC)/NDK_3.9/Include/linker_libs
-CFLAGS	= +aos68k -I$(NDKINC) -DAMIGA -O4 -speed -cpu=68020
+CFLAGS	= +aos68k -I$(NDKINC) -DAMIGA -O4 -speed -final -maxoptpasses=100 -cpu=68000
 LFLAGS	= +aos68k			# the link runs WITHOUT the optimizer
 				# flags (vlink's pass-limit advisory is
 				# pure noise; the codegen is done at -c)

@@ -59,6 +59,11 @@ char	*txt_ptr;				/* Temporary text pointer */
 char	*blk_beg, *blk_end;		/* Block markers */
 char	*tblk_beg, *tblk_end;	/* Block temporary markers */
 
+char	*pmark[10];			/* Place markers: ^K n drops one on */
+					/* the next character, ^Q n jumps   */
+					/* back; each anchors to its byte   */
+					/* and dies when the byte does      */
+
 char	txtname[TXTNAME_SIZE];		/* Edit full file name */
 
 char	response[60];		/* General purpose response buffer */
@@ -237,6 +242,10 @@ void edit_init (char *v_name)
 	name_typed = FALSE;		/* A load (or no file) establishes the name */
 	undo_clear ();			/* Free buffers and set pointer to NULL */
 	blk_beg = blk_end = NULL;
+	for (j = 0; j < 10; j++)	/* The place markers die with the  */
+	{				/* buffer: every rebuild (a new    */
+		pmark[j] = NULL;	/* session, ^K L) clears all ten   */
+	}
 
 	/* Initialize the display variables for screen and cursor */
 	txt_x = txt_y = 1;

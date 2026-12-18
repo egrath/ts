@@ -2,7 +2,7 @@
 
      SAVE               BLOCK               FILE                MISC
  `^KS` save, resume   `^KB` mark begin      `^KF` file mode       `^K!` shell execute
- `^KX` save, exit     `^KK` mark end        `^KL` load new
+ `^KX` save, exit     `^KK` mark end        `^KL` load new        `^Kn` drop marker n
  `^KD` save, load     `^KC` copy            `^KN` change name
  `^KQ` quit           `^KV` move            `^KI` information
                     `^KH` hide

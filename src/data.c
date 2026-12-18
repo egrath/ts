@@ -316,6 +316,39 @@ static char * jumpmark_bwd (char *mark, long n, char *gbeg, char *gend)
 	return (mark);
 }
 /* #######################################################################
+ * static void pmarks_reap (char *from, char *to)
+ * purpose:
+ *     Kill every place marker whose anchored byte lies in the range
+ *     [from, to). The markers anchor to a byte, not a position: when
+ *     that byte is deleted the marker dies with it. Called from the
+ *     undo-save funnel (the deletion primitives' exact doomed range)
+ *     and at text_move() entry as the backstop.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     char *from: first byte of the doomed range (inclusive).
+ *     char *to: one past the last byte of the doomed range.
+ * notes:
+ *     The backstop call uses the gap span's interior (gap_beg + 1 up
+ *     to gap_end): a live marker never points there - the fixups
+ *     keep the markers outside the gap - so a marker found inside is
+ *     dead, and must be cleared while it is still detectably in the
+ *     gap, before a memmove can shift real text over its address.
+ *     ^U restores bytes, never markers.
+ * ####################################################################### */
+static void pmarks_reap (char *from, char *to)
+{
+	int	i;
+
+	for (i = 0; i < 10; i++)
+	{
+		if (pmark[i] != NULL && pmark[i] >= from && pmark[i] < to)
+		{
+			pmark[i] = NULL;
+		}
+	}
+}
+/* #######################################################################
  * int text_move (void)
  * purpose:
  *     Relocate the gap to txt_ptr: shift the bytes between the gap and
@@ -323,7 +356,10 @@ static char * jumpmark_bwd (char *mark, long n, char *gbeg, char *gend)
  *     txt_ptr on sits after the gap. This is how the cursor "moves"
  *     in the gap buffer. Block markers (blk_beg/blk_end/tblk_beg/
  *     tblk_end) that the gap would swallow are jumped to the other
- *     side of the gap, following their byte.
+ *     side of the gap, following their byte - and the ten place
+ *     markers (pmark[]) ride along the same way. A marker found
+ *     inside the gap span on entry is dead (its byte was deleted)
+ *     and is reaped before the move.
  * returns:
  *     The change in line number caused by the move: +1 for each
  *     newline shifted into the text before the gap, -1 for each
@@ -341,7 +377,16 @@ static char * jumpmark_bwd (char *mark, long n, char *gbeg, char *gend)
 int text_move (void)
 {
 	int delx = 0;
+	int i;
 	long n;
+
+	/* The place-marker backstop: a marker inside the gap span is
+	 * dead - its byte was deleted by a path without a save-and-reap
+	 * (replace's bare del_right loop, reform's joins, the block
+	 * move's source deletion) - so clear it while it is still
+	 * detectably in the gap, before a memmove can shift real text
+	 * over its address. */
+	pmarks_reap (gap_beg + 1, gap_end);
 
 	/* Forward move */
 	n = (txt_ptr < txt_end ? txt_ptr : txt_end) - gap_end;
@@ -355,6 +400,16 @@ int text_move (void)
 		blk_beg  = jumpmark_fwd (blk_beg,  n, gap_beg, gap_end);
 		tblk_end = jumpmark_fwd (tblk_end, n, gap_beg, gap_end);
 		tblk_beg = jumpmark_fwd (tblk_beg, n, gap_beg, gap_end);
+		/* The place markers ride their bytes across the gap
+		 * like the block markers do. */
+		for (i = 0; i < 10; i++)
+		{
+			if (pmark[i] != NULL)
+			{
+				pmark[i] = jumpmark_fwd (pmark[i], n,
+					gap_beg, gap_end);
+			}
+		}
 	}
 
 	/* Backward move - INCLUSIVE of txt_ptr: the loop of the old
@@ -376,6 +431,16 @@ int text_move (void)
 			blk_beg  = jumpmark_bwd (blk_beg,  n, gap_beg, gap_end);
 			tblk_end = jumpmark_bwd (tblk_end, n, gap_beg, gap_end);
 			tblk_beg = jumpmark_bwd (tblk_beg, n, gap_beg, gap_end);
+			/* The place markers ride their bytes across
+			 * the gap like the block markers do. */
+			for (i = 0; i < 10; i++)
+			{
+				if (pmark[i] != NULL)
+				{
+					pmark[i] = jumpmark_bwd (pmark[i],
+						n, gap_beg, gap_end);
+				}
+			}
 		}
 	}
 	return (delx);	/* Return change to line location */
@@ -822,7 +887,10 @@ void undo_clear (void)
  * notes:
  *     On malloc failure the user is asked whether to delete anyway;
  *     del_line() style callers additionally restore the cursor when
- *     this returns 0.
+ *     this returns 0. A saved range's place markers are reaped on
+ *     success (both the node-linked and the delete-anyway paths) -
+ *     the anchored bytes are about to be consumed - and survive a
+ *     declined deletion untouched.
  * ####################################################################### */
 int undel_save (char *txt_start, unsigned txt_size,
 	enum directions undel_direction)
@@ -855,6 +923,7 @@ int undel_save (char *txt_start, unsigned txt_size,
 			nodeptr->previous	= undelptr;
 		}
 		undelptr = nodeptr;
+		pmarks_reap (txt_start, txt_start + txt_size);
 		return (1);
 	}
 	else
@@ -867,6 +936,7 @@ int undel_save (char *txt_start, unsigned txt_size,
 			ts_attr_set (TS_WIN_PROMPT, PROMPT_VIDEO);
 			ts_addch (TS_WIN_PROMPT, c);
 			ts_refresh (TS_WIN_PROMPT);
+			pmarks_reap (txt_start, txt_start + txt_size);
 			return (1);
 		}
 		else

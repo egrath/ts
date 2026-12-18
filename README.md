@@ -25,6 +25,10 @@ swappable part. The current version is 0.9.
   replays N times or with `*` until the end of the text or the first
   error. A replay answers its own prompts; keys typed during a replay
   are discarded, ESC or `^U` stop it.
+- **Place markers**: `^K 0`–`9` drops marker n on the character right
+  of the cursor, `^Q 0`–`9` jumps back to it. Each marker is anchored
+  to its character — it rides every edit and dies when the character
+  is deleted.
 - **The WordStar 4 tab ruler** under the status line, drawn in
   reverse video: tab stops, `L`/`R` margin marks and a `V` at the
   cursor's column. The status line shows the file name, the L/C
@@ -85,6 +89,7 @@ inside the editor.
 | `^K N` / `^K X` / `^K Q` | set the file name / save + exit / quit |
 | `^K F` | file mode: Unix (LF), MSDOS (CRLF), Macintosh (CR) |
 | `^K I` / `^K !` | info screen / shell escape |
+| `^K 0`–`9` / `^Q 0`–`9` | drop a place marker / jump back to it |
 | `^O D` / `^O X` | control-character display / margin release |
 | `^O R` / `^O T` / `^O L` | right margin / tab width / repaint |
 | `^J` | help |

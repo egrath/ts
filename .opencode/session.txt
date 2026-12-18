@@ -3165,3 +3165,24 @@ header checklist carries the polish layer (the Ctrl-key sweep
 details, the stack, the do_shell round-trip). MASTER carries
 everything (the amigamenu branch merged at e403236; rounds 14-18
 landed on master directly).
+
+== 2026-12-18 - PLACE MARKERS (^K 0-9 drop, ^Q 0-9 jump) ==
+
+The maintainer's spec, WordStar's own place-marker keys (the digits
+were free in both menus). pmark[10] pointer anchors at gap_end (the
+byte right of the cursor; the [ of [EOF] is a legal, effectively
+immortal anchor); they ride text_move()'s jumpmark fixups. THE
+DEATH via the undel_save funnel (the exact doomed range - 8 call
+sites) + the text_move entry backstop (covers replace's bare
+del_right loop, reform's joins, split's trim, the block move's
+source) + the jump's in-gap guard. Jump = txt_ptr = pmark[n];
+text_move(); txt_y = column(gap_end); dpage. Feedback per the
+maintainer's revision: SILENT drop, bell-only miss. Cleared at
+edit_init; never saved; no Amiga menu items. pmarks_reap static to
+data.c. VERIFIED: the 13-check pty grid + the [EOF] pair + ASan/
+UBSan 0 findings over the hammering + smoke 9/9 (new test 9) + all
+six gates + both compilers zero-warning. Docs: the maintainer's
+k.txt/q.txt (alignment verified) + reference.txt's Place markers
+section (+ the duplicated "Help/----" header fixed) + README +
+tests/README + AGENTS (statics, smoke count, the Makefile.amiga
+-cpu=68000 retarget the maintainer made).

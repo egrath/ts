@@ -592,6 +592,30 @@ void q_key (void)
 		mod = TRUE;
 		break;
 
+	case '0':				/* Jump to place marker n:  */
+	case '1':				/* land immediately before  */
+	case '2':				/* its anchored byte - the  */
+	case '3':				/* exact drop position. An  */
+	case '4':				/* unset or dead marker     */
+	case '5':				/* (its byte was deleted)   */
+	case '6':				/* just beeps */
+	case '7':
+	case '8':
+	case '9':
+		keyin -= '0';
+		if (pmark[keyin] == NULL
+			|| (pmark[keyin] > gap_beg
+				&& pmark[keyin] < gap_end))
+		{
+			ts_beep ();
+			break;
+		}
+		txt_ptr = pmark[keyin];
+		txt_x += text_move ();
+		txt_y = column (gap_end);
+		disp_mode = dpage;
+		break;
+
 	case ' ':
 		break;
 
@@ -603,7 +627,8 @@ void q_key (void)
  * void k_key (void)
  * purpose:
  *     The ^K block and file command menu: block begin/end/hide/move/
- *     copy/delete, load file, save, save-as (name change), quit, exit,
+ *     copy/delete, place-marker drop (^K 0-9), load file, save,
+ *     save-as (name change), quit, exit,
  *     read/write block, file mode, info screen and the shell escape.
  * Two-key command: main() prints the "^K-" prompt before calling
  *     this.
@@ -719,6 +744,19 @@ void k_key (void)
 
 	case '!':				/* Shell escape */
 		do_shell ();
+		break;
+
+	case '0':				/* Drop place marker n on   */
+	case '1':				/* the byte right of the    */
+	case '2':				/* cursor: silent - riding  */
+	case '3':				/* edits and the ^Q jump    */
+	case '4':				/* are its own feedback; it */
+	case '5':				/* dies with its byte       */
+	case '6':
+	case '7':
+	case '8':
+	case '9':
+		pmark[keyin - '0'] = gap_end;
 		break;
 
 	case ' ':
