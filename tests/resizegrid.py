@@ -142,10 +142,14 @@ check("base: [EOF] not visible (row 31 beyond the view)",
       "[EOF]" not in base)
 
 # A: width grow
+n_before = len(out)
 live = resize(fd, 24, 100)
+delta = bytes(out[n_before:])
 a = screen("A", 24, 100)
 check("A: width grow to 100 (ruler spans it)", 95 <= ruler_len(a) <= 104)
 check("A: status still shows the file", "resizegrid-test.txt" in a)
+check("A: the clearok reflush is in the stream (full clear after resize)",
+      b"\x1b[H\x1b[2J" in delta)
 print("     (live repaint without a keystroke: %s)" % ("yes" if live else "no"))
 
 # B: height grow
@@ -208,7 +212,32 @@ g = screen("G", 32, 110)
 check("G: the storm collapses into a coherent screen (alive, ruler OK)",
       alive(pid) and ruler_len(g) >= 105)
 
-# quit (the 'x' in E modified the buffer: the abandon prompt answers y)
+# H: typing interleaved with resizes at drag cadence (the mid-update
+#    race class: SIGWINCH landing during doupdate), with a shrink-
+#    then-grow in the mix; the settled screen must be pristine.
+resize(fd, 24, 100)
+send(fd, b"\x11R")                 # ^Q R: top
+pump(fd, 0.5)
+send(fd, b"abc")
+for i in range(12):
+    send(fd, b"x")                 # keystroke
+    setsize(fd, 26 - i, 80 + i)    # resize (shrinks, then grows width)
+    time.sleep(0.03)
+send(fd, b"def")                   # more typing through the storm
+pump(fd, 0.8)
+send(fd, NUDGE)                    # settle
+pump(fd, 1.0)
+h = screen("H", 15, 91)
+check("H: typing through the resize storm survives (text intact)",
+      "abcxxxxxxxxxxxxdefline01" in h)
+check("H: no stale [EOF] fragments (the marker is off-screen here)",
+      h.count("[EOF]") == 0)
+check("H: no garbage rows (the view is exactly lines 1-13)",
+      h.split("\n")[3:15]
+      == ["|line%02d of thirty|" % i for i in range(2, 14)])
+check("H: the editor is alive after the dance", alive(pid))
+
+# quit (the typing modified the buffer: the abandon prompt answers y)
 send(fd, b"\x0bq")
 pump(fd, 0.5)
 send(fd, b"y")

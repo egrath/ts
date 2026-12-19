@@ -49,6 +49,7 @@ void key_scan (void)
 	int	peek = -1;			/* The ESC-sequence peek bytes */
 	int	c2 = -1;
 	int	c3 = -1;
+	int	drain;				/* The resize-storm collapse */
 
 	disp_mode = dnothing;		/* Default to no redisplay */
 
@@ -380,9 +381,19 @@ void key_scan (void)
 	default:
 		if (ch == TS_KEY_RESIZE)	/* Terminal was resized */
 		{
-			while (ts_peek_key () == TS_KEY_RESIZE)
+			/* Collapse the drag-storm: pop the queued
+			 * resize keys. Peek CONSUMES, so a real key
+			 * met on the way is pushed back untouched -
+			 * the first drain ate the queue's head and a
+			 * typed character vanished mid-storm. */
+			drain = ts_peek_key ();
+			while (drain == TS_KEY_RESIZE)
 			{
-				;		/* Collapse the drag-storm */
+				drain = ts_peek_key ();
+			}
+			if (drain != -1)
+			{
+				ts_unread_key (drain);	/* Restore it */
 			}
 			resize_apply ();	/* Re-read the size, rebuild
 						 * the windows, invalidate

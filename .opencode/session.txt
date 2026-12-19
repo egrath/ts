@@ -3214,3 +3214,21 @@ lesson: the editor was right, the replay tool was blind to the d
 addressing). NEXT: the maintainer's ULTRIX VT pass for the_winch;
 the Windows console check (PDCurses wincon KEY_RESIZE) optional;
 the merge to master after the passes.
+
+== 2026-12-19 - THE RESIZE ARTIFACTS FIXED (two: the clearok reflush + the key-eating drain) ==
+
+The maintainer's report from a real drag: a raw-buffer garbage band
+near the bottom edge + a stale [EOF] at the cursor's column,
+persistent after settling, intermittent. FIX 1: clearok(stdscr,
+TRUE) at ts_term_resize's end - the SIGWINCH-mid-doupdate class
+leaves rows the diff believes clean; the reflush discards the
+stale belief (the canonical recipe; ULTRIX gains the extern). FIX
+2 (found by the new scenario): the storm drain CONSUMED the first
+non-resize key - typed characters vanished mid-storm and the
+nudge's ^Q was eaten, its space TYPED into the text; the drain now
+pushes a real key back untouched. HARNESS: scenario H (typing
+interleaved with resizes at drag cadence + shrink-grow, pristine
+assertions) + scenario A's deterministic witness (the
+\x1b[H\x1b[2J clear in the stream after every resize). VERIFIED:
+21 grid checks green (normal + ASan/UBSan), all seven gates
+zero-warning, smoke 9/9.

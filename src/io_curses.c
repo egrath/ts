@@ -31,6 +31,7 @@
 #include <signal.h>
 #include <sys/ioctl.h>
 extern int beep (void);
+extern int clearok (WINDOW *, bool);
 extern int delwin (WINDOW *);
 extern int endwin (void);
 extern int idlok (WINDOW *, int);
@@ -298,6 +299,18 @@ void ts_term_resize (void)
 	leaveok (wins[TS_WIN_STATUS], TRUE);
 	leaveok (wins[TS_WIN_RULER], TRUE);
 	ts_term_layout ();			/* Edit/prompt + editlines */
+
+	/* The physical screen is never trusted after a resize: a
+	 * SIGWINCH can land mid-doupdate or between the model's
+	 * bookkeeping and the write, leaving split-sequence garbage
+	 * rendered as text and rows the diff believes are clean
+	 * (they aren't) - the lagging-rebuild cycle leaves the
+	 * resized stdscr's fresh area uncovered. clearok() forces
+	 * the next update to clear the screen and repaint
+	 * everything, discarding the stale belief; the drag-storm
+	 * drain bounds the cost to one full repaint per delivered
+	 * event. */
+	clearok (stdscr, TRUE);
 }
 /* #######################################################################
  * void ts_term_done (void)

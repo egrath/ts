@@ -318,6 +318,45 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-19 — THE RESIZE ARTIFACTS FIXED (the maintainer's report
+  from a real drag: a garbage band of raw-buffer bytes near the
+  bottom edge and a stale [EOF] at the cursor's column, persistent
+  after the drag settled, intermittent). TWO FIXES, ONE FOUND BY THE
+  SCREENSHOT'S DECODE, ONE BY THE NEW SCENARIO. (1) THE CLEAROK
+  REFLUSH: a SIGWINCH can land mid-doupdate or between ncurses'
+  model bookkeeping and the write, and a lagging-rebuild cycle
+  leaves the resized stdscr's fresh area uncovered - curses' record
+  of the physical screen then says "those rows match my model" when
+  they don't, so the diff NEVER rewrites them (the persistent-
+  artifact mechanism: split-sequence garbage rendered as text, stale
+  paint remnants). THE CANONICAL CURE: never trust the physical
+  screen after a resize - clearok(stdscr, TRUE) at the end of
+  ts_term_resize() forces the next update to clear and repaint
+  everything, discarding the stale belief; the drag-storm drain
+  bounds the cost to one full repaint per delivered event; ULTRIX
+  gains the clearok extern (cursesX implements it, doesn't declare
+  it - the has-list pattern). (2) THE DRAIN ATE KEYS: the storm
+  drain (ts_peek_key CONSUMES - the contract) popped and discarded
+  the first NON-resize key it met, so a typed character vanished
+  mid-storm - and the harness's nudge (^Q space) lost its ^Q to the
+  drain, whose space then got TYPED into the text (the H scenario's
+  "abxxxxxxxxxxxdef line01": one c and one x eaten, a spurious
+  space). FIX: the drain captures the peek result and pushes a real
+  key back untouched (ts_unread_key) before the rebuild. THE
+  HARNESS: scenario H (typing interleaved with resizes at drag
+  cadence, a shrink-then-grow in the mix) + the pristine assertions
+  (the text intact, no stale [EOF] fragments, the view exactly
+  lines 1-13) + the DETERMINISTIC FIX WITNESS: scenario A asserts
+  the clearok clear in the byte stream (\x1b[H\x1b[2J after every
+  resize - verified at byte 869 of the first capture: the
+  pre-resize paint, the clear, then the fresh full repaint) - the
+  race itself is timing-dependent and may not reproduce, but the
+  reflush is provably in the stream. VERIFIED: the grid's 21 checks
+  green on the normal AND the ASan/UBSan build, all seven gates
+  zero-warning, smoke 9/9. The maintainer's filename observation
+  retracted by themselves: an unnamed buffer shows no filename -
+  the status row in the screenshot was correct.
+
 - 2026-12-19 — TERMINAL RESIZE (branch "resize"; the maintainer's
   question: the curses platforms can resize - react properly). THE
   VERIFIED GAPS in the old handling (a KEY_RESIZE translation +
