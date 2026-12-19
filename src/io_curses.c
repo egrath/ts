@@ -11,6 +11,10 @@
  *     (io_vms.c, io_panos.c, ...) implementing the same ts_ surface;
  *     the Makefile picks one per target. The core never includes
  *     curses.h and never sees a WINDOW, a chtype or a KEY_* code.
+ *     The terminal resize: ts_term_resize() re-reads the size and
+ *     rebuilds the windows (curses platforms); cursesX has no
+ *     KEY_RESIZE - the_winch's SIGWINCH probe synthesizes the
+ *     event (the ULTRIX arm; the hardware pass is its gate).
  * ####################################################################### */
 
 #include "ts.h"
@@ -24,6 +28,8 @@
  * this file carries shim definitions for both (the pushback stack
  * served by ts_read_key, and the documented no-op cursor call -
  * DEC's curses has no cursor-visibility control). */
+#include <signal.h>
+#include <sys/ioctl.h>
 extern int beep (void);
 extern int delwin (WINDOW *);
 extern int endwin (void);
@@ -69,6 +75,12 @@ extern int wrefresh (WINDOW *);
 #endif
 #ifndef KEY_END
 # define KEY_END 0552
+#endif
+#ifndef KEY_RESIZE
+# define KEY_RESIZE 0777		/* cursesX has none: the switch case
+					 * compiles dead; the real resize
+					 * arrives via the_winch's
+					 * synthesized TS_KEY_RESIZE */
 #endif
 #endif /* ULTRIX */
 
@@ -131,6 +143,37 @@ int curs_set (int mode)
 	(void) mode;
 	return (OK);
 }
+
+/* The resize probe: cursesX has no KEY_RESIZE (the fallback define
+ * keeps the translation case compiling, dead) and ncurses keeps
+ * SIGWINCH for itself - so this arm, compiled only under -DULTRIX,
+ * carries TextStar's own SIGWINCH handler: it records the new size
+ * (TIOCGWINSZ) and the read path synthesizes TS_KEY_RESIZE.
+ * ts_term_resize() takes the size from the recording - cursesX's
+ * COLS/LINES are stale after initscr. The handler touches only ints
+ * and one ioctl; ULTRIX's BSD-restart signal semantics resume the
+ * interrupted read, so no retry loop is needed. The hardware pass
+ * (a real VT) is this arm's gate - the off-hardware gates cannot
+ * exercise cursesX. */
+static volatile int	winch_flag = 0;		/* A resize is pending */
+static volatile int	winch_rows = 0;		/* The recorded size   */
+static volatile int	winch_cols = 0;
+
+static void the_winch (int sig)
+{
+#ifdef TIOCGWINSZ
+	struct winsize	ws;
+
+	if (ioctl (0, TIOCGWINSZ, &ws) == 0 &&
+		ws.ws_row > 0 && ws.ws_col > 0)
+	{
+		winch_rows = ws.ws_row;
+		winch_cols = ws.ws_col;
+	}
+#endif
+	(void) sig;
+	winch_flag = 1;
+}
 #endif
 
 /* #######################################################################
@@ -180,6 +223,10 @@ void ts_term_init (void)
 	keypad (wins[TS_WIN_EDIT], TRUE);	/* Interpret extended keycodes */
 	keypad (wins[TS_WIN_PROMPT], TRUE);
 
+#ifdef ULTRIX
+	signal (SIGWINCH, the_winch);	/* Our resize probe: cursesX has
+					 * no KEY_RESIZE (see the_winch) */
+#endif
 	ts_cursor_visible (1);
 }
 /* #######################################################################
@@ -194,7 +241,10 @@ void ts_term_init (void)
  * parameters:
  *     None.
  * notes:
- *     Reads helplines, writes editlines. The keypad translation is
+ *     Reads helplines, writes editlines. The geometry comes from
+ *     TS_COLS/TS_LINES (the backend's current size: init sets them
+ *     from curses, ts_term_resize refreshes them), so the call is
+ *     correct after a resize too. The keypad translation is
  *     re-applied because newwin() windows start without it.
  * ####################################################################### */
 void ts_term_layout (void)
@@ -202,10 +252,52 @@ void ts_term_layout (void)
 	delwin (wins[TS_WIN_EDIT]);
 	delwin (wins[TS_WIN_PROMPT]);
 	editlines = TS_LINES - helplines - 2;	/* Status line + ruler on top */
-	wins[TS_WIN_EDIT]   = newwin (editlines, COLS, helplines + 2, 0);	/* Next 2 overlap */
-	wins[TS_WIN_PROMPT] = newwin (1, COLS, helplines + 2, 0);
+	wins[TS_WIN_EDIT]   = newwin (editlines, TS_COLS, helplines + 2, 0);	/* Next 2 overlap */
+	wins[TS_WIN_PROMPT] = newwin (1, TS_COLS, helplines + 2, 0);
 	keypad (wins[TS_WIN_EDIT], TRUE);	/* Interpret extended keycodes */
 	keypad (wins[TS_WIN_PROMPT], TRUE);
+}
+/* #######################################################################
+ * void ts_term_resize (void)
+ * purpose:
+ *     Follow a terminal resize: re-read the size into TS_COLS/
+ *     TS_LINES, recreate the status and ruler windows at the new
+ *     width (leaveok re-applied - newwin() windows start without
+ *     it) and hand the edit/prompt pair to ts_term_layout(), which
+ *     also recomputes editlines and re-applies keypad. The caller
+ *     repaints (repaint()) and invalidates the tracked painters
+ *     (display_invalidate()) - a height-only resize changes none of
+ *     their inputs, and the fresh windows are blank.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     On ncurses the size comes from curses itself (COLS/LINES are
+ *     current when KEY_RESIZE is delivered). On ULTRIX cursesX they
+ *     are stale after initscr - the_winch's TIOCGWINSZ recording is
+ *     the only fresh source. A size below the status line's field
+ *     anchors garbles the top rows (accepted: silent, recoverable
+ *     by resizing back; the cursor clamps keep it crash-free).
+ *     ts_term_resize is a documented no-op on the SMG and Amiga
+ *     backends: those screens have no resize events.
+ * ####################################################################### */
+void ts_term_resize (void)
+{
+#ifdef ULTRIX
+	TS_COLS = winch_cols > 0 ? winch_cols : COLS;
+	TS_LINES = winch_rows > 0 ? winch_rows : LINES;
+#else
+	TS_COLS = COLS;
+	TS_LINES = LINES;
+#endif
+	delwin (wins[TS_WIN_STATUS]);
+	delwin (wins[TS_WIN_RULER]);
+	wins[TS_WIN_STATUS] = newwin (1, TS_COLS, 0, 0);
+	wins[TS_WIN_RULER]  = newwin (1, TS_COLS, 1, 0);
+	leaveok (wins[TS_WIN_STATUS], TRUE);
+	leaveok (wins[TS_WIN_RULER], TRUE);
+	ts_term_layout ();			/* Edit/prompt + editlines */
 }
 /* #######################################################################
  * void ts_term_done (void)
@@ -531,6 +623,13 @@ void ts_insert_line (int w)
 int ts_read_key (int w)
 {
 #ifdef ULTRIX
+	if (winch_flag)			/* A resize landed during the */
+	{				/* last read: report it once */
+		winch_flag = 0;
+		return (TS_KEY_RESIZE);
+	}
+#endif
+#ifdef ULTRIX
 	if (ucount > 0)
 	{
 		return (ustack[--ucount]);
@@ -556,6 +655,11 @@ int ts_peek_key (void)
 	int	k;
 
 #ifdef ULTRIX
+	if (winch_flag)			/* A pending resize is the */
+	{				/* next event (consumed) */
+		winch_flag = 0;
+		return (TS_KEY_RESIZE);
+	}
 	if (ucount > 0)
 	{
 		return (ustack[--ucount]);

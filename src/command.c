@@ -378,13 +378,20 @@ void key_scan (void)
 		}
 		/* FALLTHRU */
 	default:
-#ifdef TS_KEY_RESIZE
 		if (ch == TS_KEY_RESIZE)	/* Terminal was resized */
 		{
-			repaint ();
+			while (ts_peek_key () == TS_KEY_RESIZE)
+			{
+				;		/* Collapse the drag-storm */
+			}
+			resize_apply ();	/* Re-read the size, rebuild
+						 * the windows, invalidate
+						 * the tracked painters */
+			repaint ();		/* Status line, erase, dpage -
+						 * display()'s head re-centers
+						 * a cursor that fell outside */
 			break;
 		}
-#endif
 		if (ch > 255)	/* Unhandled extended key code */
 		{
 			key_err ();

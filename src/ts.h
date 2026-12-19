@@ -324,6 +324,7 @@ extern void stat_print (int col, char *st1, char *st2, char *st3);
 extern void status (int col, char *st1, char *st2, char *st3);
 extern void status_line (void);
 extern void display_invalidate (void);		/* force the tracked painters once */
+extern void resize_apply (void);		/* apply a terminal resize */
 extern int prompt (int col, char *st1, ...);
 extern void warning (char *strptr);
 extern int prompt_st (char *st1, char *st2, char *inputst, int inlen);
@@ -409,6 +410,7 @@ extern	int	TS_COLS, TS_LINES;
 
 extern void ts_term_init (void);		/* curses in, windows, modes */
 extern void ts_term_layout (void);		/* window geometry (help mode) */
+extern void ts_term_resize (void);		/* terminal resize: re-read + rebuild */
 extern void ts_term_done (void);		/* endwin */
 extern void ts_term_recover (void);		/* re-enter after a shell-out */
 extern void ts_set_cursor (int w, int row, int col);

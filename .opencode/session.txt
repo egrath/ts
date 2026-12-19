@@ -3186,3 +3186,31 @@ k.txt/q.txt (alignment verified) + reference.txt's Place markers
 section (+ the duplicated "Help/----" header fixed) + README +
 tests/README + AGENTS (statics, smoke count, the Makefile.amiga
 -cpu=68000 retarget the maintainer made).
+
+== 2026-12-19 - TERMINAL RESIZE (branch "resize") ==
+
+The maintainer's question: the curses platforms can resize - react
+properly. VERIFIED GAPS: TS_COLS/TS_LINES never refreshed, the
+windows never recreated, editlines stale, the view stale, the
+tracked painters skip on height-only resizes (the log's own
+prediction). DESIGN: ts_term_resize() (the size re-read + status/
+ruler rebuild + ts_term_layout for edit/prompt/editlines), the
+core handler = the storm drain + resize_apply() + repaint(),
+display()'s head recomputes the view free. THE OVERLAY EDGE:
+wait_key() swallows the resize into the resize_owed mark (every
+overlay read funnels through it) and display() applies it at the
+next cycle - the event is never lost. Sub-80: silent accept (the
+maintainer's choice). THE ULTRIX ARM: the_winch (SIGWINCH +
+TIOCGWINSZ, compiled only under -DULTRIX) synthesizes
+TS_KEY_RESIZE; ts_term_resize reads the recording; the cursesX
+stub gate made permanent (make ultrixcheck, the stub's missing
+has-list items caught by the first run). VMS/Amiga: no-ops.
+VERIFIED: tests/resizegrid.py (the new TIOCSWINSZ pty instrument,
+17 checks: grows, the height-only regression, recenter, sub-80,
+the help deferral, the storm) green on the normal AND the ASan/
+UBSan build; all seven gates zero-warning + smoke 9/9. vt.py
+gained VPA/HPA, --size, and the CUP clamping (the raw-bytes
+lesson: the editor was right, the replay tool was blind to the d
+addressing). NEXT: the maintainer's ULTRIX VT pass for the_winch;
+the Windows console check (PDCurses wincon KEY_RESIZE) optional;
+the merge to master after the passes.

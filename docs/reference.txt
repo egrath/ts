@@ -248,6 +248,15 @@ Settings and screen
         Example: ^O R  60 RETURN  wraps typed text at column 60
 ^O T    Set the hard TAB width (2..32). Example: ^O T  8 RETURN
 ^O L    Repaint the screen
+
+Terminal resizes (the curses platforms - UNIX terminals, Windows
+consoles): the screen follows the terminal's size changes - the
+windows, the ruler, the status line and the view are rebuilt at
+the new size, live while you drag. A resize that lands while
+a prompt or help screen is up is applied when that screen closes.
+A width below the status line's fields garbles its top rows
+(recoverable by resizing back). The SMG and Amiga screens have
+no resize events.
 ^K I    Info screen: version, file, cursor, memory usage, terminal,
         right margin, tab width, macro steps
 ^K n    Drop place marker n (0-9) - see Place markers

@@ -25,7 +25,7 @@ compilation units (see the source map below).
 | File | Contents |
 |---|---|
 | `src/ts.c` | Global variable definitions, `main()`, `do_alloc()` (buffer mgmt), `edit_init()`, `edit_exit()`, `ts_abort()` (the crash-save signal handler) |
-| `src/io_curses.c` | **The I/O backend — the ONLY file that knows curses.** Implements the `ts_` terminal surface from ts.h (windows, attributes, key translation) on ncurses/PDCurses/cursesX, including the ULTRIX shims. A curses-less target gets a sibling backend (`io_vms.c`, `io_panos.c`, ...) and a Makefile choice |
+| `src/io_curses.c` | **The I/O backend — the ONLY file that knows curses.** Implements the `ts_` terminal surface from ts.h (windows, attributes, key translation) on ncurses/PDCurses/cursesX, including the ULTRIX shims and the terminal-resize follow (`ts_term_resize` rebuilds the windows; the cursesX arm probes SIGWINCH itself — `make ultrixcheck` gates it against the DEC-shaped stub). A curses-less target gets a sibling backend (`io_vms.c`, `io_panos.c`, ...) and a Makefile choice |
 | `src/io_vms.c` | **The OpenVMS backend (SMG$)** - the first curses-less sibling: the same `ts_` surface on DEC's Screen Management facility (OpenVMS 5.5, DEC C / Compaq C 6.4). Virtual displays for the windows, `SMG$READ_KEYSTROKE` input; see its header for the build commands and the hardware-pass checklist. VMS-only, not in the UNIX build |
 | `src/io_amiga.c` | **The AmigaOS backend (Intuition, OS 2.0+/V36)** - the second curses-less sibling: the same `ts_` surface on one custom screen + a borderless window's RastPort. The five windows are cell regions (the curses model); attributes via the V36 soft styles (`FSF_BOLD`/`FSF_UNDERLINED`, reverse = a pen swap); input via `IDCMP_RAWKEY` + `MapRawKey`; the probe first (tests/amigaprobe.c). Amiga-only, not in the UNIX build |
 | `src/data.c` | Text-buffer primitives over the gap: `start_line`, `next_line`, `new_line`, `column`, `pmarks_reap`, `text_move`, `line_y`, `move_x`, `move_y`, `move_ptr`, `strtoup`, `invert`, `undel`, `undel_save`, `text_ins` |
@@ -39,7 +39,7 @@ compilation units (see the source map below).
 | `src/command.c` | Input dispatch: `key_scan` and the ^Q/^K/^O menus (`q_key`/`k_key`/`o_key`), SIGALRM trampolines for the timed help screens |
 | `src/ts.h` | Shared types, the I/O backend vocabulary, globals (`extern`), full C89 prototypes |
 | `src/version.h` | Version string |
-| `Makefile` | The UNIX build (`make` → `build/ts`, cc/clang) plus its gates: `gcccheck` (the pedantic second compiler), `vmscheck` (the VMS backend + the `-DVMS` core + the probe + the flow test, compiled and linked against the stubs, the flow test RUN), `amigacheck` (the Amiga backend + the `-DAMIGA` core + the probe, compiled and linked with the real vbcc/NDK on this machine - a hunk binary), `clean`/`install` |
+| `Makefile` | The UNIX build (`make` → `build/ts`, cc/clang) plus its gates: `gcccheck` (the pedantic second compiler), `ultrixcheck` (the curses backend under `-DULTRIX` against the DEC-shaped cursesX stub in tests/ultrix-stubs), `vmscheck` (the VMS backend + the `-DVMS` core + the probe + the flow test, compiled and linked against the stubs, the flow test RUN), `amigacheck` (the Amiga backend + the `-DAMIGA` core + the probe, compiled and linked with the real vbcc/NDK on this machine - a hunk binary), `clean`/`install` |
 | `Makefile.wcc` | OpenWatcom build for DOS (DOS/4GW + PDCurses) |
 | `Makefile.mingw` | mingw-w64 cross-build for Windows (PDCurses wincon) |
 | `Makefile.amiga` | The AmigaOS cross-build (vbcc + the NDK 3.9 from the UNIX host, `-O4 -speed -final -maxoptpasses=100 -cpu=68000` — plain 68k code, runs on any 68000 machine): `make -f Makefile.amiga` → `build.amiga/ts` (a hunk executable), `probe` → tests/amigaprobe.c |
@@ -317,6 +317,64 @@ cursor clamps at the marker start and nothing can be written behind it.
   `xw_printw`'s signature.
 
 ## Decisions log
+
+- 2026-12-19 — TERMINAL RESIZE (branch "resize"; the maintainer's
+  question: the curses platforms can resize - react properly). THE
+  VERIFIED GAPS in the old handling (a KEY_RESIZE translation +
+  a repaint()-only handler): TS_COLS/TS_LINES never refreshed (the
+  ts.h contract said "init + resize" - the resize half was never
+  written), the five windows never recreated (a grow leaves the new
+  area unpainted, a shrink overflows), editlines never recomputed,
+  the view window stale, and the tracked painters skip (the log's
+  own prediction: a width resize fires the ruler "by accident"; a
+  HEIGHT-ONLY resize touches no tracked input, so the fresh blank
+  windows stayed blank). THE DESIGN: one new backend op,
+  ts_term_resize() - TS_COLS/TS_LINES re-read, status/ruler
+  recreated at the new width (leaveok re-applied - the newwin
+  resets lesson), then ts_term_layout() for edit/prompt +
+  editlines (its newwin calls now use TS_COLS/TS_LINES so the
+  ULTRIX size applies); the core handler = the drag-storm drain
+  (ts_peek_key CONSUMES - the contract makes the collapse a bare
+  loop) + resize_apply() (the backend rebuild + display_invalidate)
+  + repaint(); display()'s head already recomputes the view from
+  editlines/TS_COLS every cycle - the reclamp/recenter fell out
+  free. THE OVERLAY EDGE, solved rather than lost: wait_key() is
+  the one funnel behind EVERY overlay read (the ^J help, the three
+  menus, the showers, replace's Y/N, ^P, both prompt types) - it
+  swallows a TS_KEY_RESIZE into the resize_owed mark and keeps
+  reading (the overlay gets a real key; nothing is lost), and
+  display()'s head applies an owed resize (resize_apply +
+  status_line + dpage) before its own recompute - the maintainer's
+  "garbles until dismissed, then dpage fixes it", except the event
+  is never consumed-and-lost. THE SUB-80 DECISION (the maintainer):
+  silent accept - repaint anyway, no beep, never exit. THE ULTRIX
+  ARM (the maintainer: include): cursesX has no KEY_RESIZE (the
+  fallback define keeps the translation case compiling, dead) -
+  the_winch, our own SIGWINCH handler (compiled only under
+  -DULTRIX; ncurses keeps SIGWINCH for itself), records TIOCGWINSZ
+  and the read path synthesizes TS_KEY_RESIZE; ts_term_resize takes
+  the size from the recording (cursesX's COLS/LINES are stale);
+  BSD-restart signal semantics resume the interrupted read. THE
+  GATE: the 2026-11-30 cursesX stub syntax gate, made permanent -
+  make ultrixcheck (the stub rebuilt: the has-list + ACS_HLINE +
+  nodelay/longname, which the first gate run caught missing) - the
+  chimera blind spot must not repeat, and the arm's behavioral
+  truth is the maintainer's real-VT pass. VMS/Amiga: documented
+  no-ops (no resize events exist). PDCurses wincon may light up for
+  free through the shared backend (KEY_RESIZE on console resizes -
+  untested here). VERIFIED: tests/resizegrid.py (the new pty
+  instrument: real TIOCSWINSZ + vt.py replays at each size) - 17
+  checks green on the normal AND the ASan/UBSan build (0 findings
+  through the storm): width grow, height grow ([EOF] row appears),
+  the height-only shrink (the tracked-painter regression), shrink
+  past the cursor (the recenter), sub-80, resize-during-help (the
+  owed deferral), the storm. ALL SEVEN GATES zero-warning
+  (ultrixcheck new) + smoke 9/9. TWO TOOL GAPS closed in vt.py (the
+  2026-11-28 class: trust the raw bytes): the VPA (d)/HPA (G)
+  addressing ncurses uses for full-page paints (a 22-row dpage
+  replayed as ONE row before the fix) and the fixed 80x24 geometry
+  (--size=; the resize captures span sizes) + the CUP clamping (a
+  cumulative capture contains bigger geometries).
 
 - 2026-12-18 — PLACE MARKERS (the maintainer's spec, WordStar's own
   keys: ^K 0-9 drops, ^Q 0-9 jumps - the digits were verified free in

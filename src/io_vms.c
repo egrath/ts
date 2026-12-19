@@ -1134,6 +1134,21 @@ void ts_term_layout (void)
 	}
 }
 /* #######################################################################
+ * void ts_term_resize (void)
+ * purpose:
+ *     No-op: SMG's pasteboard size is fixed at session start and VMS
+ *     delivers no window-size events to the application, so the op
+ *     never fires. Part of the ts_ surface for the curses backends'
+ *     terminal-resize support.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+void ts_term_resize (void)
+{
+}
+/* #######################################################################
  * void ts_term_done (void)
  * purpose:
  *     Give the terminal back: close any open update batch, delete

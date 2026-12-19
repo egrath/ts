@@ -1123,6 +1123,21 @@ void ts_term_layout (void)
 {
 }
 /* #######################################################################
+ * void ts_term_resize (void)
+ * purpose:
+ *     No-op: the screen is a fixed-size custom screen (640x256 PAL /
+ *     640x200 NTSC) - Intuition delivers no resize events for it, so
+ *     the op never fires. Part of the ts_ surface for the curses
+ *     backends' terminal-resize support.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * ####################################################################### */
+void ts_term_resize (void)
+{
+}
+/* #######################################################################
  * void ts_term_done (void)
  * purpose:
  *     Give the display back: the window, the screen, the font,

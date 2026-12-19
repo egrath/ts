@@ -36,7 +36,7 @@ OBJS = ${BUILDDIR}/command.o ${BUILDDIR}/data.o ${BUILDDIR}/display.o \
 # EFLAGS and LFLAGS are the override points for other targets,
 # e.g. make LFLAGS="-lpdcurses" for a DOS/Windows PDCurses port.
 
-.PHONY : ts clean install gcccheck vmscheck amigacheck
+.PHONY : ts clean install gcccheck ultrixcheck vmscheck amigacheck
 
 ts	: ${TARGET}
 
@@ -52,6 +52,18 @@ gcccheck :
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/io_curses.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/help.c -o /dev/null
 	gcc-16 -c ${CFLAGS} -Wextra ${EFLAGS} ${SRCDIR}/macro.c -o /dev/null
+
+# ULTRIX backend syntax gate: compiles the curses backend under
+# -DULTRIX against the DEC-shaped stub header (tests/ultrix-stubs/
+# curses.h). cursesX cannot be exercised off-hardware; the gate pins
+# the file's #ifdef ULTRIX arms (the ungetch/curs_set shims, the
+# SIGWINCH resize probe with its synthesized TS_KEY_RESIZE)
+# warning-free on both compilers. The behavioral truth is the
+# maintainer's ULTRIX hardware pass (a real VT).
+ultrixcheck :
+	cc -c ${CFLAGS} -Wall -Werror -DULTRIX -Itests/ultrix-stubs ${SRCDIR}/io_curses.c -o /dev/null
+	gcc-16 -c -O2 -std=c89 -Wall -Wextra -Werror -DULTRIX -Itests/ultrix-stubs ${SRCDIR}/io_curses.c -o /dev/null
+	@echo "ultrixcheck: io_curses.c compiles clean under -DULTRIX against the DEC-shaped stub"
 
 # VMS backend syntax gate: compiles the OpenVMS backend on this
 # machine against DEC-shaped stub headers (tests/vms-stubs) - types,

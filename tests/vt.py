@@ -4,13 +4,18 @@
 # prints the resulting screen, one row per line, e.g.:
 #     TERM=vt100n expect ... 2> session.log
 #     python3 tests/vt.py session.log
-# Handles CUP, CUU/CUD/CUF/CUB, ED, EL, SGR (ignored), CR/LF/BS and
-# printables. Pairs with tests/vt100n.terminfo (no hardware scroll,
-# so the replay shows the plain cell writes).
+# Handles CUP, CUU/CUD/CUF/CUB, VPA/HPA, ED, EL, SGR (ignored),
+# CR/LF/BS and printables. Pairs with tests/vt100n.terminfo (no
+# hardware scroll, so the replay shows the plain cell writes).
+# --size=ROWSxCOLS replays at another geometry (the resize tests).
 import sys, re
+W, H = 80, 24
+for a in sys.argv[1:]:
+    if a.startswith('--size='):
+        _h, _w = a[len('--size='):].split('x')
+        H, W = int(_h), int(_w)
 data = open(sys.argv[1], 'rb').read().decode('latin1')
 show_cursor = '--cursor' in sys.argv
-W, H = 80, 24
 scr = [[' '] * W for _ in range(H)]
 r = c = 0
 i = 0
@@ -22,8 +27,10 @@ while i < len(data):
             params, cmd = m.group(1), m.group(2)
             ps = [int(x) for x in params.split(';') if x.isdigit()]
             if cmd == 'H':
-                r = (ps[0] - 1) if len(ps) > 0 else 0
-                c = (ps[1] - 1) if len(ps) > 1 else 0
+                # Clamped: a replay of a resize session contains
+                # writes at bigger geometries; they clip.
+                r = min(H - 1, max(0, (ps[0] - 1) if len(ps) > 0 else 0))
+                c = min(W - 1, max(0, (ps[1] - 1) if len(ps) > 1 else 0))
             elif cmd == 'J':
                 mode = ps[0] if ps else 0
                 if mode == 0:		# Cursor to end of display
@@ -46,6 +53,10 @@ while i < len(data):
                 else:			# 1: start of line to cursor
                     for x in range(0, c + 1):
                         scr[r][x] = ' '
+            elif cmd == 'd':		# VPA: row absolute, column kept
+                r = min(H - 1, (ps[0] - 1) if ps else 0)
+            elif cmd == 'G':		# HPA: column absolute, row kept
+                c = min(W - 1, (ps[0] - 1) if ps else 0)
             elif cmd == 'A':
                 r = max(0, r - (ps[0] if ps else 1))
             elif cmd == 'B':

@@ -132,6 +132,12 @@ char abandon (void)
 	}
 	return (c);
 }
+/* The resize-owed mark: wait_key() swallows a TS_KEY_RESIZE that
+ * lands during an overlay read (help, the menus, the prompts) - the
+ * overlay must get a real key - and display() applies it at the head
+ * of its next cycle. */
+static int resize_owed = 0;
+
 /* #######################################################################
  * int wait_key (void)
  * purpose:
@@ -149,7 +155,48 @@ char abandon (void)
  * ####################################################################### */
 int wait_key (void)
 {
-	return (ts_getkey (TS_WIN_PROMPT));
+	int	k;
+
+	do
+	{
+		k = ts_getkey (TS_WIN_PROMPT);
+		if (k == TS_KEY_RESIZE)
+		{
+			/* A resize landed while an overlay read was
+			 * pending: mark it owed and keep reading - the
+			 * overlay gets a real key, and the next
+			 * display() applies the resize. Swallowing it
+			 * as the overlay's "any key" would lose the
+			 * event (the stale windows would survive until
+			 * another resize). */
+			resize_owed = 1;
+		}
+	} while (k == TS_KEY_RESIZE);
+	return (k);
+}
+
+/* #######################################################################
+ * void resize_apply (void)
+ * purpose:
+ *     Apply a terminal resize: the backend re-reads the size and
+ *     rebuilds its windows (ts_term_resize), and the tracked
+ *     painters are invalidated (a height-only resize changes none of
+ *     their inputs, and the fresh windows are blank). display()'s
+ *     head recomputes the view window from the fresh editlines/
+ *     TS_COLS and re-centers a cursor that fell outside.
+ * returns:
+ *     Nothing.
+ * parameters:
+ *     None.
+ * notes:
+ *     Called from key_scan's TS_KEY_RESIZE case (with repaint(),
+ *     live) and from display()'s head when resize_owed is set (the
+ *     deferred overlay case).
+ * ####################################################################### */
+void resize_apply (void)
+{
+	ts_term_resize ();
+	display_invalidate ();
 }
 
 /* The change trackers' stale mark: when the backend re-enters behind
@@ -974,6 +1021,13 @@ static void ruler_paint (void)
  * ####################################################################### */
 void display (void)
 {
+	if (resize_owed)			/* A resize landed during an */
+	{					/* overlay read: apply it now */
+		resize_owed = 0;
+		resize_apply ();
+		status_line ();
+		disp_mode = dpage;
+	}
 	scr_xend = scr_xbeg + editlines - 1;
 	scr_yend = scr_ybeg + TS_COLS  - 1;
 

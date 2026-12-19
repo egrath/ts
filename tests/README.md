@@ -27,7 +27,29 @@ desyncs. Two tools reproduce and inspect the real screen state:
 
 Typical workflow: capture the session with `expect` under
 `TERM=vt100n`, replay with `vt.py`, and compare against the saved
-file's bytes.
+file's bytes. `vt.py --size=ROWSxCOLS` replays at another geometry
+(the resize sessions), handles VPA/HPA row/column addressing, and
+clamps writes beyond the replayed screen (a resize capture contains
+writes at several geometries).
+
+- `resizegrid.py` — the terminal-resize instrument (the dedicated
+  grid for the resize feature): spawns `build/ts` on a pty, applies
+  real `TIOCSWINSZ` at chosen moments, drives keystrokes and asserts
+  the replayed screen at each size — width grow, height grow, the
+  height-only shrink (the tracked-painter regression), shrink past
+  the cursor, the sub-80 silent accept, the resize-during-help
+  deferral, and the drag storm. Run under the ASan/UBSan build too.
+  Environment-sensitive (pty timing) — a dedicated instrument, not
+  part of smoke.sh.
+
+## The cursesX stub gate
+
+- `ultrix-stubs/curses.h` — a minimal DEC cursesX-shaped header:
+  enough of ULTRIX's real declarations for `io_curses.c` to compile
+  under `-DULTRIX` off-hardware (the 2026-11-30 one-off syntax gate,
+  made permanent as `make ultrixcheck` — the vmscheck lesson: an
+  `#ifdef` arm that no gate compiles is a chimera blind spot). The
+  behavioral truth stays the maintainer's ULTRIX hardware pass.
 
 ## The OpenVMS test suite
 
