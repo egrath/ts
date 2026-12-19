@@ -374,7 +374,12 @@ cursor clamps at the marker start and nothing can be written behind it.
   addressing ncurses uses for full-page paints (a 22-row dpage
   replayed as ONE row before the fix) and the fixed 80x24 geometry
   (--size=; the resize captures span sizes) + the CUP clamping (a
-  cumulative capture contains bigger geometries).
+  cumulative capture contains bigger geometries). NEXT HARDWARE
+  PASS: the maintainer's ULTRIX VT - the_winch's synthesized
+  TS_KEY_RESIZE at the recorded size, the cursesX windows rebuilt
+  (the off-hardware gates cannot exercise cursesX); optional
+  Windows console check (PDCurses wincon KEY_RESIZE through the
+  shared backend).
 
 - 2026-12-18 — PLACE MARKERS (the maintainer's spec, WordStar's own
   keys: ^K 0-9 drops, ^Q 0-9 jumps - the digits were verified free in

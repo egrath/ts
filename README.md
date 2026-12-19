@@ -33,6 +33,11 @@ swappable part. The current version is 0.9.
   reverse video: tab stops, `L`/`R` margin marks and a `V` at the
   cursor's column. The status line shows the file name, the L/C
   position, INDENT/PASTE, INS/OVR, MR and REC/PLY.
+- **Terminal resize**: the screen follows the terminal's size
+  changes on the curses platforms (UNIX terminals, Windows
+  consoles) — the windows, the ruler, the status line and the view
+  are rebuilt live while you drag. A resize landing during a prompt
+  or help screen applies when it closes.
 - **Auto-indent** on RETURN and `^N` — the leading whitespace is
   carried over byte-exact. Paste mode (`^Q P`) turns it off for
   preformatted text.
