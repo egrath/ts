@@ -186,6 +186,8 @@ pump(fd, 0.7)
 e2 = screen("E2", 10, 60)
 check("E: navigation works at 60 cols (L 1 in the status)",
       "L 1" in e2.replace("  ", " "))
+resize(fd, 24, 100)                # restore above the help's threshold
+pump(fd, 0.7)
 
 # F: resize while the help overlay is up (the owed mechanism).
 # The resize is NUDGE-FREE: the helper's nudge (^Q) would hit the
@@ -252,6 +254,43 @@ i_rows = i_scr.split("\n")
 i_marker = i_rows.index("|[EOF]|") if "|[EOF]|" in i_rows else -1
 check("I: rows below the marker paint blank",
       i_marker != -1 and all(row == "||" for row in i_rows[i_marker + 1:59]))
+
+# J: the stacked [EOF] fix (the vertical replication): a last line
+#    whose inline marker reaches the window's right edge - next_line
+#    parks at txt_end and the next row re-painted the marker there,
+#    every row down the page
+resize(fd, 24, 47)                 # narrow: the marker's ']' crosses the edge
+send(fd, b"\x11C")                 # ^Q C: the end of the file
+pump(fd, 0.5)
+send(fd, b"the last line of twentyseven")   # 29 chars: the marker at col 46-50
+pump(fd, 0.7)
+j_scr = screen("J", 24, 47)
+check("J: the marker renders once at the edge (no stacked duplicates)",
+      j_scr.count("[E") == 1)
+check("J: the editor survives the narrow render", alive(pid))
+
+# K: the ^J / ^K I size denial below 80x24
+resize(fd, 24, 70)                 # below 80 cols
+send(fd, b"\x0bI")                 # ^K I: the denial
+pump(fd, 0.7)
+k1 = screen("K1", 24, 70)
+check("K: ^K I refused below 80 cols",
+      "window too small for information" in k1)
+send(fd, b" ")                     # the warning's dismissal key
+pump(fd, 0.5)
+resize(fd, 22, 100)                # below 24 rows
+send(fd, b"\n")                    # ^J: the denial
+pump(fd, 0.7)
+k2 = screen("K2", 22, 100)
+check("K: ^J refused below 24 rows", "window too small for help" in k2)
+send(fd, b" ")                     # the warning's dismissal key
+pump(fd, 0.5)
+resize(fd, 24, 100)                # restored
+send(fd, b"\x0bI"); pump(fd, 0.7)
+k3 = screen("K3", 24, 100)
+check("K: ^K I works at size", "Memory usage" in k3)
+send(fd, b" ")                     # dismiss the info screen
+pump(fd, 0.7)
 
 # quit (the typing modified the buffer: the abandon prompt answers y)
 send(fd, b"\x0bq")

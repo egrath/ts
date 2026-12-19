@@ -802,6 +802,23 @@ static char * dsp_line (char *line, int row)
 					/*wattroff(editwin, A_BOLD);*/
 					attributes = 0;
 					line = (next_line (line)); /* Quit @ RM */
+					/* next_line is bounded at txt_end
+					 * (the 2026-12-08 fix that kept it
+					 * out of the padding) - from the
+					 * marker's bytes it PARKS at the
+					 * marker's own start. Handing that
+					 * to the next row re-paints the
+					 * marker there, every row down the
+					 * page (the vertical marker stack
+					 * the narrow-window shrink caught:
+					 * the line + marker reaching the
+					 * right edge). The row after the
+					 * marker's own row is the padding:
+					 * blank. */
+					if (line == txt_end)
+					{
+						line = txt_end + 5;
+					}
 					goto dsp_exit;
 				}
 			}

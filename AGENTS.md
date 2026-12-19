@@ -318,6 +318,40 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-19 — THE NARROW-WINDOW MARKER STACK + THE OVERLAY SIZE
+  DENIALS (the maintainer's screenshot: duplicated "[EOF" markers
+  stacked down the page when the window shrinks narrow; the request:
+  refuse the help/info overlays below 80x24 with a transient
+  message). (1) THE STACK DECODED: the last line's inline marker
+  reaching the window's right edge takes dsp_line's right-edge
+  exit, which hands the next row its start via next_line - and
+  next_line is BOUNDED at txt_end (the 2026-12-08 fix that kept it
+  out of the padding): from the marker's bytes it PARKS at the
+  marker's own start, and the next row's dsp_line re-painted the
+  marker there, every row down the page - the vertical sibling of
+  the 2026-12-08 horizontal replication, triggered exactly when
+  shrinking brings the edge into the marker's span (the fix's own
+  blind spot). THE FIX: the right-edge exit's post-next_line guard
+  - a park at txt_end jumps to txt_end + 5 (the marker's five
+  bytes; the next row is the padding: blank). (2) THE DENIALS:
+  ^J/Help and ^K I check TS_COLS < 80 || TS_LINES < 24 before
+  opening (the help tables are a fixed 80x12 block; the info
+  screen's fields assume the standard layout) - ts_beep + the
+  transient warning ("error: window too small for help " /
+  "... for information ", the warnflag mechanism, dismissed by the
+  next keystroke). THE SUB-HELPS ARE ONLY REACHABLE THROUGH THE
+  MAIN HELP: one gate covers the family. THE GRID: scenario J (a
+  last line whose marker crosses the right edge at 47 columns -
+  exactly one "[E" rendered, the old code stacked three+), scenario
+  K (the denials at 70x24 and 24x22, the message asserted, the
+  warning dismissed, the restored size opens the info screen). THE
+  GRID'S E SCENARIO NOW RESTORES THE SIZE BEFORE F (the denial
+  legitimately blocks the help at E's 10x60 leftover - the
+  assertion suite caught its own staging). VERIFIED: the 30-check
+  grid all green; all seven gates zero-warning; smoke 9/9; the
+  storm 0/30 on the normal AND the ASan/UBSan build (the fixes
+  ride the same dsp_line walk).
+
 - 2026-12-19 — THE RESIZE ROUND'S THREE DEEPER FIXES (the maintainer's
   crash report: the SIGBUS; then the startup hang; then the persisting
   artifacts). THE REPRODUCTION FIRST: the SIGBUS reproduced at a 2/3

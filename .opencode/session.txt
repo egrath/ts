@@ -3265,3 +3265,25 @@ onto the bottom row). VERIFIED: the storm 0/30 on the normal AND
 the ASan/UBSan build (was 30/30); the 24-check grid all green; all
 seven gates zero-warning; smoke 9/9. OPEN: the ULTRIX VT pass for
 the_winch; the Windows console check.
+
+== 2026-12-19 - THE MARKER STACK + THE OVERLAY SIZE DENIALS ==
+
+The maintainer's screenshot: duplicated "[EOF" stacked down the page
+when the window shrinks narrow. DECODE: the right-edge exit's
+next_line is BOUNDED at txt_end (the 2026-12-08 fix) - from the
+marker's bytes it parks at the marker's own start, and the next
+row's dsp_line re-painted the marker, every row down (the vertical
+sibling of the 2026-12-08 replication; the fix's own blind spot).
+FIX: the right-edge exit's post-next_line guard (a park at txt_end
+jumps to txt_end + 5: the next row is the padding). THE DENIALS:
+^J/Help and ^K I refuse below 80x24 (ts_beep + the transient
+warning, the warnflag mechanism): "error: window too small for
+help" / "... for information"; the sub-helps are only reachable
+through the main help (one gate covers the family). THE GRID:
+scenario J (the marker crossing the right edge at 47 cols: exactly
+one "[E"), scenario K (the denials + the restored size opens the
+info screen); the E scenario restores the size before F (the denial
+caught the grid's own staging). reference.txt: the ^J and ^K I
+entries carry the size conditions. VERIFIED: the 30-check grid all
+green; all seven gates zero-warning; smoke 9/9; the storm 0/30 on
+both builds.

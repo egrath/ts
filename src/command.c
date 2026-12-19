@@ -175,6 +175,16 @@ void key_scan (void)
 			key_err ();
 			break;
 		}
+		if (TS_COLS < 80 || TS_LINES < 24)
+		{
+			/* The help tables are a fixed 80x12 block: below
+			 * 80x24 the render would garble. The transient
+			 * warning dismisses on the next keystroke. */
+			ts_beep ();
+			warning ("error: window too small for help ");
+			warnflag = 1;
+			break;
+		}
 		do_help (PRIMARY, TS_WIN_EDIT);
 		ts_attr_set (TS_WIN_EDIT, PROMPT_VIDEO);
 		ts_set_cursor (TS_WIN_EDIT, HELP_PROMPT_ROW, 0);
@@ -753,6 +763,15 @@ void k_key (void)
 		break;
 
 	case CNTRL_I:			/* Status */
+		if (TS_COLS < 80 || TS_LINES < 24)
+		{
+			/* Same gate as the help: the info screen's fields
+			 * assume the standard 80-column layout. */
+			ts_beep ();
+			warning ("error: window too small for information ");
+			warnflag = 1;
+			break;
+		}
 		info_func ();
 		break;
 
