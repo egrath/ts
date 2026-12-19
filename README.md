@@ -37,7 +37,10 @@ swappable part. The current version is 0.9.
   changes on the curses platforms (UNIX terminals, Windows
   consoles) — the windows, the ruler, the status line and the view
   are rebuilt live while you drag. A resize landing during a prompt
-  or help screen applies when it closes.
+  or help screen applies when it closes. Grown past the height the
+  buffer was sized at, the rows past the text paint blank; below
+  80×24 the help and info overlays are refused with a transient
+  message.
 - **Auto-indent** on RETURN and `^N` — the leading whitespace is
   carried over byte-exact. Paste mode (`^Q P`) turns it off for
   preformatted text.

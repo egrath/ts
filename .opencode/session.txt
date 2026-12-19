@@ -3287,3 +3287,23 @@ caught the grid's own staging). reference.txt: the ^J and ^K I
 entries carry the size conditions. VERIFIED: the 30-check grid all
 green; all seven gates zero-warning; smoke 9/9; the storm 0/30 on
 both builds.
+
+== 2026-12-19 - THE RESIZE FEATURE CLOSED (the maintainer's verdict) ==
+
+The maintainer: "No more crashing, no more resizing artefacts." THE
+RESIZE FEATURE IS COMPLETE: the signal ownership (the_winch
+displacing ncurses' signal-context handler), the keystroke-boundary
+resize work (resize_term), the dsp_line walk bounded at the
+padding's NUL + parked, the gap-jump before the terminator test,
+the clearok(curscr) reflush, the marker-stack fix, the overlay size
+denials. THE INSTRUMENTS: tests/resizegrid.py (the 30-check
+TIOCSWINSZ pty grid, green on both builds), the storm stress
+(0/30 crashes on the normal AND the ASan/UBSan build), all seven
+gates zero-warning, smoke 9/9. DOCUMENTATION: reference.txt (the
+resize paragraph, the ^J and ^K I size denials), README (the
+resize bullet's closing state), AGENTS (the decisions log's five
+resize entries, the source map, the ultrixcheck gate),
+tests/README (resizegrid, the cursesX stub), session.txt. MASTER
+carries everything (cfd1967); the resize branch remains on the
+remote as history. OPEN ITEMS: the ULTRIX VT pass for the_winch;
+the Windows console check.
