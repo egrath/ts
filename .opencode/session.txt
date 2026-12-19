@@ -3232,3 +3232,36 @@ assertions) + scenario A's deterministic witness (the
 \x1b[H\x1b[2J clear in the stream after every resize). VERIFIED:
 21 grid checks green (normal + ASan/UBSan), all seven gates
 zero-warning, smoke 9/9.
+
+== 2026-12-19 - THE RESIZE ROUND'S THREE DEEPER FIXES ==
+
+The maintainer's crash report: the SIGBUS; then the startup hang;
+then the persisting artifacts. THE REPRODUCTION: the SIGBUS at 2/3
+with a 4ms TIOCSWINSZ storm; the hang on the first resize. (1) THE
+SIGNAL OWNERSHIP: the_winch moves out of the ULTRIX arm to the
+general SIGWINCH path (async-safe only; installed after initscr;
+siginterrupt for liveness; the read path synthesizes TS_KEY_RESIZE
+with a BOUNDED ERR-retry - a plain ERR is an interrupted read, not
+a key event: returning it as -1 leaked the queued key to the NEXT
+read); ALL resize work at the keystroke boundary: resize_term()
+with the recorded size. RESIZETERM() IS NOT USED: it queues a
+courtesy KEY_RESIZE our handler consumes and re-calls it with - the
+infinite loop (the hang; probe-verified: resizeterm's next wgetch =
+410, resize_term's = -1). (2) THE DSP_LINE WALK: the do_alloc
+padding is sized ONCE at startup - a screen grown TALLER walks the
+blank rows past the text; the terminator missed the NUL (non-
+printable: ii=0, the column counter never advances, the right-edge
+exit never fires) - the walk ran off the buffer (the ASan backtrace
+on the maintainer's SIGBUS). FIX: the NUL terminates the walk and
+the walk PARKS on it; PLUS the gap-jump BEFORE the terminator test
+(the gap's STALE bytes may hold a '\n' - the walk ended mid-line,
+the row kept its previous cells). (3) THE HARNESS: the F-dance's
+resize NUDGE-FREE (the helper's ^Q hits the help's quick_hlp case
+and mis-routes the dismissal key as a typed RETURN); the clearok
+reflush on CURSCR (the canonical idiom - stdscr's flag is inert);
+scenario I (the padding-exceedance class); the vt.py cursor tracks
+FREELY and out-of-geometry writes DROP (the old clamp mashed them
+onto the bottom row). VERIFIED: the storm 0/30 on the normal AND
+the ASan/UBSan build (was 30/30); the 24-check grid all green; all
+seven gates zero-warning; smoke 9/9. OPEN: the ULTRIX VT pass for
+the_winch; the Windows console check.

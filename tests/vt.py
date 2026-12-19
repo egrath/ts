@@ -27,44 +27,49 @@ while i < len(data):
             params, cmd = m.group(1), m.group(2)
             ps = [int(x) for x in params.split(';') if x.isdigit()]
             if cmd == 'H':
-                # Clamped: a replay of a resize session contains
-                # writes at bigger geometries; they clip.
-                r = min(H - 1, max(0, (ps[0] - 1) if len(ps) > 0 else 0))
-                c = min(W - 1, max(0, (ps[1] - 1) if len(ps) > 1 else 0))
+                # The cursor tracks FREELY (a resize session writes at
+                # several geometries); writes outside the replayed
+                # screen are dropped by the printable path.
+                r = (ps[0] - 1) if len(ps) > 0 else 0
+                c = (ps[1] - 1) if len(ps) > 1 else 0
             elif cmd == 'J':
                 mode = ps[0] if ps else 0
+                rr = min(max(r, 0), H - 1)
+                cc = min(max(c, 0), W - 1)
                 if mode == 0:		# Cursor to end of display
-                    for x in range(c, W):
-                        scr[r][x] = ' '
-                    for y in range(r + 1, H):
+                    for x in range(cc, W):
+                        scr[rr][x] = ' '
+                    for y in range(rr + 1, H):
                         scr[y] = [' '] * W
                 elif mode == 1:		# Start to cursor
-                    for y in range(0, r):
+                    for y in range(0, rr):
                         scr[y] = [' '] * W
-                    for x in range(0, c + 1):
-                        scr[r][x] = ' '
+                    for x in range(0, cc + 1):
+                        scr[rr][x] = ' '
                 else:			# 2 (or default): whole screen
                     scr = [[' '] * W for _ in range(H)]
             elif cmd == 'K':
                 mode = ps[0] if ps else 0
-                if mode == 0:		# Cursor to end of line
-                    for x in range(c, W):
-                        scr[r][x] = ' '
-                else:			# 1: start of line to cursor
-                    for x in range(0, c + 1):
-                        scr[r][x] = ' '
+                if 0 <= r < H:
+                    cc = min(max(c, 0), W - 1)
+                    if mode == 0:	# Cursor to end of line
+                        for x in range(cc, W):
+                            scr[r][x] = ' '
+                    else:		# 1: start of line to cursor
+                        for x in range(0, cc + 1):
+                            scr[r][x] = ' '
             elif cmd == 'd':		# VPA: row absolute, column kept
-                r = min(H - 1, (ps[0] - 1) if ps else 0)
+                r = (ps[0] - 1) if ps else 0
             elif cmd == 'G':		# HPA: column absolute, row kept
-                c = min(W - 1, (ps[0] - 1) if ps else 0)
+                c = (ps[0] - 1) if ps else 0
             elif cmd == 'A':
-                r = max(0, r - (ps[0] if ps else 1))
+                r = r - (ps[0] if ps else 1)
             elif cmd == 'B':
-                r = min(H - 1, r + (ps[0] if ps else 1))
+                r = r + (ps[0] if ps else 1)
             elif cmd == 'C':
-                c = min(W - 1, c + (ps[0] if ps else 1))
+                c = c + (ps[0] if ps else 1)
             elif cmd == 'D':
-                c = max(0, c - (ps[0] if ps else 1))
+                c = c - (ps[0] if ps else 1)
             i += m.end()
             continue
         m2 = re.match(r'\x1b[=><]|\x1b[()][A-Z0-9]', data[i:])
@@ -76,12 +81,13 @@ while i < len(data):
     if ch == '\r':
         c = 0
     elif ch == '\n':
-        r = min(H - 1, r + 1)
+        r = r + 1
     elif ch == '\b':
         c = max(0, c - 1)
     elif ch >= ' ':
-        scr[r][c] = ch
-        c = min(W - 1, c + 1)
+        if 0 <= r < H and 0 <= c < W:
+            scr[r][c] = ch
+        c += 1
     i += 1
 if show_cursor:
     # The hardware cursor's resting place (1-based): the replay tracks

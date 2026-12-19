@@ -318,6 +318,63 @@ cursor clamps at the marker start and nothing can be written behind it.
 
 ## Decisions log
 
+- 2026-12-19 — THE RESIZE ROUND'S THREE DEEPER FIXES (the maintainer's
+  crash report: the SIGBUS; then the startup hang; then the persisting
+  artifacts). THE REPRODUCTION FIRST: the SIGBUS reproduced at a 2/3
+  rate with a 4 ms TIOCSWINSZ storm (30 runs); the startup hang on the
+  first resize; the artifacts on every settle. (1) THE SIGNAL
+  OWNERSHIP: ncurses 5.4's SIGWINCH handler does its resize work IN
+  SIGNAL CONTEXT - a signal landing mid-doupdate or mid-window-op
+  corrupts the screen state and faults; the minimal curses programs
+  without an application resize handler survive the same storm, and
+  the lldb-supervised runs never fault (ptrace perturbs the signal
+  timing). THE FIX: the_winch moves out of the ULTRIX arm to the
+  capability-guarded general path (SIGWINCH): async-safe only (one
+  ioctl + three ints), installed AFTER initscr with
+  siginterrupt(SIGWINCH, 1) so the blocked wgetch returns on the
+  signal; the read path synthesizes TS_KEY_RESIZE (the ERR+flag path
+  with a BOUNDED retry - a plain ERR is an interrupted read, not a
+  key event: returning it as -1 leaked the queued real key to the
+  NEXT read, the F-dance's dismissal glitch); ALL resize work happens
+  at the keystroke boundary: resize_term() with the recorded size at
+  the safe point. RESIZETERM() IS NOT USED: it also queues a courtesy
+  KEY_RESIZE into the input stream, which our handler consumes and
+  re-calls it with - the infinite resize loop (the startup hang: keys
+  eaten, ~10 KB of clearok repaint per cycle, probe-verified:
+  resizeterm's next wgetch = 410, resize_term's = -1). VMS/Amiga
+  no-ops; PDCurses keeps its own KEY_RESIZE where SIGWINCH does not
+  exist. (2) THE DSP_LINE WALK: the buffer's trailing do_alloc padding
+  is sized ONCE at startup (TS_LINES - 1 newlines) - a screen grown
+  TALLER than the editor was started walks the blank rows past the
+  text, and the walk's terminator missed the NUL: non-printable, so
+  ii = 0, the column counter never advances, the right-edge exit
+  never fires - the walk ran off the buffer (the ASan backtrace:
+  dsp_line reading 1 byte past the 100000-byte do_alloc region; the
+  maintainer's SIGBUS). THE FIX: the NUL terminates the walk and the
+  walk PARKS on it (the next row's dsp_line exits at once - a blank
+  row); PLUS THE GAP-JUMP BEFORE THE TERMINATOR TEST: the walk enters
+  the gap at the cursor (every paint of an edited line does) and the
+  gap's STALE bytes may hold a '\n' - testing before the jump ended
+  the walk mid-line and the row kept its previous cells (the H
+  scenario's render split). (3) THE HARNESS: the F-dance's resize is
+  NUDGE-FREE (the helper's ^Q hits the help's own menu-key case -
+  quick_hlp - and mis-routes the dismissal key into key_scan as a
+  typed RETURN; the grid's I/H assertions then checked a legitimately
+  shifted layout); the clearok reflush moved to CURSCR (the canonical
+  garbled-screen idiom - stdscr's flag is inert, nothing
+  wnoutrefreshes stdscr; with resizeterm the ED came from its
+  internal clear, which resize_term does not do); scenario I (grow to
+  60 rows - the padding-exceedance class); the vt.py cursor tracks
+  FREELY and out-of-geometry writes DROP (the old clamp mashed them
+  onto the bottom row, poisoning every later snapshot). VERIFIED: the
+  storm stress 0/30 crashes on the normal AND the ASan/UBSan build
+  (was 30/30 with the fault visible); the 24-check grid all green
+  (typing through the resize storm with pristine screens, the
+  clearok witness in the stream, the height-growth past the padding);
+  all seven gates zero-warning; smoke 9/9. THE REMAINING OPEN ITEM:
+  the maintainer's ULTRIX VT pass for the_winch; the Windows console
+  check.
+
 - 2026-12-19 — THE RESIZE ARTIFACTS FIXED (the maintainer's report
   from a real drag: a garbage band of raw-buffer bytes near the
   bottom edge and a stale [EOF] at the cursor's column, persistent

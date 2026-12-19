@@ -36,6 +36,7 @@ typedef struct win_st
 } WINDOW;
 
 extern WINDOW *	stdscr;
+extern WINDOW *	curscr;
 
 /* The functions cursesX actually implements (the documented has-
  * list: initscr/newwin/subwin/newpad, longname/erasechar/killchar,

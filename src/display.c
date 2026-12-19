@@ -730,18 +730,28 @@ static char * dsp_line (char *line, int row)
 
 	ii = 0;
 	hardflag = FALSE;
-	while (*line != '\n')
+	/* The walk runs until a real newline or the padding's NUL - a
+	 * screen taller than the buffer's original do_alloc padding
+	 * (the resize-growth class) paints blank rows past the text,
+	 * and the NUL is where the padding ends. Without the check the
+	 * walk reads past the buffer (the SIGBUS the resize stress
+	 * caught). THE GAP-JUMP RUNS BEFORE THE TERMINATOR TEST: the
+	 * walk enters the gap at the cursor (every paint of an edited
+	 * line does) and the gap's STALE bytes - the line's old
+	 * content - may hold a '\n'; testing before the jump ended the
+	 * walk mid-line and the row kept its previous cells (the
+	 * render split the H grid scenario caught: "abcxx...def" and
+	 * "line01 of thirty" on two rows with the buffer correct at
+	 * L 1 C 19). */
+	for (;;)
 	{
-		/* Skip the gap BEFORE reading the byte: a walk that starts
-		 * inside the gap (a line whose bytes sit after the gap,
-		 * e.g. the marker row) must not render the gap's stale
-		 * bytes - jump to gap_end first, then draw. The test is
-		 * STRICT: gap_beg itself is the last real text byte and
-		 * must be drawn (a `>=` here swallowed the character at
-		 * gap_beg - "tes[EOF]" while typing "test"). */
 		if ((line > gap_beg) && (line < gap_end))
 		{
 			line = gap_end;
+		}
+		if (*line == '\n' || *line == '\0')
+		{
+			break;
 		}
 		i += ii;		/* Need to look at previous char */
 		switch (*line)
@@ -810,7 +820,15 @@ static char * dsp_line (char *line, int row)
 			line++;
 		}
 	}
-	/* Newline reached */ 
+	/* Newline reached - or the padding's NUL (the screen taller
+	 * than the startup padding): park on the NUL. The next row's
+	 * dsp_line exits at once (a blank row); advancing past the
+	 * NUL would read past the buffer. */
+
+	if (*line == '\0')
+	{
+		return (line);
+	}
 
 	/*wattroff(editwin, A_BOLD);*/ 		/* End highlight at end of line */
 

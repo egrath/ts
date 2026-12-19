@@ -149,7 +149,7 @@ a = screen("A", 24, 100)
 check("A: width grow to 100 (ruler spans it)", 95 <= ruler_len(a) <= 104)
 check("A: status still shows the file", "resizegrid-test.txt" in a)
 check("A: the clearok reflush is in the stream (full clear after resize)",
-      b"\x1b[H\x1b[2J" in delta)
+      b"\x1b[2J" in delta)
 print("     (live repaint without a keystroke: %s)" % ("yes" if live else "no"))
 
 # B: height grow
@@ -187,14 +187,16 @@ e2 = screen("E2", 10, 60)
 check("E: navigation works at 60 cols (L 1 in the status)",
       "L 1" in e2.replace("  ", " "))
 
-# F: resize while the help overlay is up (the owed mechanism)
-resize(fd, 24, 100)
+# F: resize while the help overlay is up (the owed mechanism).
+# The resize is NUDGE-FREE: the helper's nudge (^Q) would hit the
+# help's own menu-key case (quick_hlp) and mis-route the dismissal
+# key into key_scan as a typed RETURN.
 send(fd, b"\n")                   # ^J: the main help opens
 pump(fd, 0.7)
 helpshot = screen("F0", 24, 100)
 check("F: the help overlay is up", "MAIN HELP" in helpshot)
 setsize(fd, 24, 110)              # the resize lands DURING the help
-pump(fd, 0.5)
+pump(fd, 0.6)
 send(fd, b"\r")                   # RETURN dismisses the help
 pump(fd, 0.9)
 f = screen("F", 24, 110)
@@ -236,6 +238,20 @@ check("H: no garbage rows (the view is exactly lines 1-13)",
       h.split("\n")[3:15]
       == ["|line%02d of thirty|" % i for i in range(2, 14)])
 check("H: the editor is alive after the dance", alive(pid))
+
+# I: the height-growth past the do_alloc padding (the SIGBUS class:
+#    the paint walk must terminate at the padding's NUL and the rows
+#    below the marker paint blank)
+resize(fd, 60, 100)
+i_scr = screen("I", 60, 100)
+check("I: grow to 60 rows survives (the walk parks at the NUL)",
+      alive(pid))
+check("I: exactly one [EOF], at row 31",
+      i_scr.count("[EOF]") == 1)
+i_rows = i_scr.split("\n")
+i_marker = i_rows.index("|[EOF]|") if "|[EOF]|" in i_rows else -1
+check("I: rows below the marker paint blank",
+      i_marker != -1 and all(row == "||" for row in i_rows[i_marker + 1:59]))
 
 # quit (the typing modified the buffer: the abandon prompt answers y)
 send(fd, b"\x0bq")

@@ -20,6 +20,11 @@
 #include "ts.h"
 #include <curses.h>
 
+#if defined(SIGWINCH)
+#include <signal.h>
+#include <sys/ioctl.h>
+#endif
+
 #ifdef ULTRIX
 /* DEC's cursesX.h declares almost nothing: initscr/newwin/subwin/
  * newpad, longname/erasechar/killchar, wgetch/newterm - plus macros.
@@ -28,8 +33,6 @@
  * this file carries shim definitions for both (the pushback stack
  * served by ts_read_key, and the documented no-op cursor call -
  * DEC's curses has no cursor-visibility control). */
-#include <signal.h>
-#include <sys/ioctl.h>
 extern int beep (void);
 extern int clearok (WINDOW *, bool);
 extern int delwin (WINDOW *);
@@ -144,18 +147,29 @@ int curs_set (int mode)
 	(void) mode;
 	return (OK);
 }
+#endif
 
-/* The resize probe: cursesX has no KEY_RESIZE (the fallback define
- * keeps the translation case compiling, dead) and ncurses keeps
- * SIGWINCH for itself - so this arm, compiled only under -DULTRIX,
- * carries TextStar's own SIGWINCH handler: it records the new size
- * (TIOCGWINSZ) and the read path synthesizes TS_KEY_RESIZE.
- * ts_term_resize() takes the size from the recording - cursesX's
- * COLS/LINES are stale after initscr. The handler touches only ints
- * and one ioctl; ULTRIX's BSD-restart signal semantics resume the
- * interrupted read, so no retry loop is needed. The hardware pass
- * (a real VT) is this arm's gate - the off-hardware gates cannot
- * exercise cursesX. */
+#if defined(SIGWINCH)
+/* ======== the terminal-resize probe (every SIGWINCH curses) ======== */
+/* OUR OWN SIGWINCH handler, displacing the library's own: ncurses
+ * 5.4's handler does its resize work IN SIGNAL CONTEXT, and a signal
+ * landing mid-doupdate or mid-window-op corrupts the screen state
+ * and faults - the maintainer's intermittent SIGBUS during a drag,
+ * reproduced at a 2/3 rate at 4 ms cadence, with the fault position
+ * deterministic: right after the status line's paint, inside the
+ * resize handler's own repaint (the widest in-flight window). The
+ * minimal curses programs without an application resize handler
+ * survive the same storm, and lldb-supervised runs never fault
+ * (ptrace perturbs the signal timing) - the signal-context work is
+ * the only reentrancy a single-threaded program has. the_winch is
+ * async-safe only: one ioctl and three ints. ALL resize work
+ * * happens at the keystroke boundary: the read path synthesizes
+ * TS_KEY_RESIZE (siginterrupt makes the blocked wgetch return on
+ * the signal) and ts_term_resize() runs resize_term() with the
+ * recorded size at the safe point. On ULTRIX the same shape stands
+ * in for cursesX's nonexistent KEY_RESIZE; where SIGWINCH does not
+ * exist (DOS/PDCurses), the handler is not installed and the
+ * library's own KEY_RESIZE keeps working. */
 static volatile int	winch_flag = 0;		/* A resize is pending */
 static volatile int	winch_rows = 0;		/* The recorded size   */
 static volatile int	winch_cols = 0;
@@ -175,7 +189,16 @@ static void the_winch (int sig)
 	(void) sig;
 	winch_flag = 1;
 }
+
+#if !defined(ULTRIX)
+extern int resize_term (int, int);		/* ncurses: bring the library's
+						 * screen state to the recorded
+						 * size at the safe point (its
+						 * own handler is displaced;
+						 * C89-compatible redeclare -
+						 * the header may guard it) */
 #endif
+#endif /* SIGWINCH */
 
 /* #######################################################################
  * void ts_term_init (void)
@@ -224,9 +247,15 @@ void ts_term_init (void)
 	keypad (wins[TS_WIN_EDIT], TRUE);	/* Interpret extended keycodes */
 	keypad (wins[TS_WIN_PROMPT], TRUE);
 
-#ifdef ULTRIX
-	signal (SIGWINCH, the_winch);	/* Our resize probe: cursesX has
-					 * no KEY_RESIZE (see the_winch) */
+#if defined(SIGWINCH)
+	signal (SIGWINCH, the_winch);		/* Displace the library's own
+						 * handler: its resize work in
+						 * signal context is the
+						 * SIGBUS class (see the
+						 * probe's comment) */
+	siginterrupt (SIGWINCH, 1);		/* The blocked read returns on
+						 * the resize signal (no
+						 * SA_RESTART) - liveness */
 #endif
 	ts_cursor_visible (1);
 }
@@ -285,12 +314,35 @@ void ts_term_layout (void)
  * ####################################################################### */
 void ts_term_resize (void)
 {
-#ifdef ULTRIX
+#if defined(ULTRIX)
+	/* cursesX: COLS/LINES are stale after initscr - the_winch's
+	 * recording is the only fresh source. */
 	TS_COLS = winch_cols > 0 ? winch_cols : COLS;
 	TS_LINES = winch_rows > 0 ? winch_rows : LINES;
 #else
-	TS_COLS = COLS;
-	TS_LINES = LINES;
+#if defined(SIGWINCH)
+	if (winch_rows > 0 && winch_cols > 0)
+	{
+		/* Our handler displaced the library's own, so its
+		 * COLS/LINES are stale: resize_term() with the recorded
+		 * size brings the internals and stdscr current - at
+		 * this keystroke-boundary safe point, never in signal
+		 * context. resizeterm() is NOT used: it also queues a
+		 * courtesy KEY_RESIZE into the input stream, which our
+		 * handler consumes and re-calls it with - the infinite
+		 * resize loop (keys eaten, ~10 KB of clearok repaint
+		 * per cycle: the startup hang). resize_term queues
+		 * nothing (probe-verified). */
+		resize_term (winch_rows, winch_cols);
+		TS_COLS = winch_cols;
+		TS_LINES = winch_rows;
+	}
+	else
+#endif
+	{
+		TS_COLS = COLS;
+		TS_LINES = LINES;
+	}
 #endif
 	delwin (wins[TS_WIN_STATUS]);
 	delwin (wins[TS_WIN_RULER]);
@@ -305,12 +357,14 @@ void ts_term_resize (void)
 	 * bookkeeping and the write, leaving split-sequence garbage
 	 * rendered as text and rows the diff believes are clean
 	 * (they aren't) - the lagging-rebuild cycle leaves the
-	 * resized stdscr's fresh area uncovered. clearok() forces
-	 * the next update to clear the screen and repaint
-	 * everything, discarding the stale belief; the drag-storm
-	 * drain bounds the cost to one full repaint per delivered
-	 * event. */
-	clearok (stdscr, TRUE);
+	 * resized screen's fresh area uncovered. clearok(CURSCR,
+	 * TRUE) is the canonical garbled-screen repair: doupdate
+	 * consults curscr's flag and clears the physical screen,
+	 * repainting everything - discarding the stale belief.
+	 * (stdscr's flag is inert: nothing wnoutrefreshes stdscr.)
+	 * The drag-storm drain bounds the cost to one full repaint
+	 * per delivered event. */
+	clearok (curscr, TRUE);
 }
 /* #######################################################################
  * void ts_term_done (void)
@@ -635,7 +689,10 @@ void ts_insert_line (int w)
  * ####################################################################### */
 int ts_read_key (int w)
 {
-#ifdef ULTRIX
+	int	k;
+	int	retries = 0;			/* The interrupted-read bound */
+
+#if defined(SIGWINCH)
 	if (winch_flag)			/* A resize landed during the */
 	{				/* last read: report it once */
 		winch_flag = 0;
@@ -648,7 +705,32 @@ int ts_read_key (int w)
 		return (ustack[--ucount]);
 	}
 #endif
-	return (the_key (wgetch (wins[w])));
+	k = wgetch (wins[w]);
+	while (k == ERR)
+	{
+#if defined(SIGWINCH)
+		if (winch_flag)
+		{
+			/* The read was interrupted by our SIGWINCH (no
+			 * SA_RESTART) and the library reports ERR: the
+			 * event is the resize itself. */
+			winch_flag = 0;
+			return (TS_KEY_RESIZE);
+		}
+#endif
+		/* A plain ERR is an interrupted read, not a key event:
+		 * returning it as -1 would leak the queued real key to
+		 * the NEXT read (the F-dance lesson: the help dismissed
+		 * itself on -1 and the user's RETURN hit key_scan as
+		 * typed text). Retry, bounded against a dead terminal. */
+		retries++;
+		if (retries > 3)
+		{
+			return (-1);
+		}
+		k = wgetch (wins[w]);
+	}
+	return (the_key (k));
 }
 /* #######################################################################
  * int ts_peek_key (void)
@@ -667,12 +749,14 @@ int ts_peek_key (void)
 {
 	int	k;
 
-#ifdef ULTRIX
+#if defined(SIGWINCH)
 	if (winch_flag)			/* A pending resize is the */
 	{				/* next event (consumed) */
 		winch_flag = 0;
 		return (TS_KEY_RESIZE);
 	}
+#endif
+#ifdef ULTRIX
 	if (ucount > 0)
 	{
 		return (ustack[--ucount]);
@@ -683,6 +767,13 @@ int ts_peek_key (void)
 	nodelay (wins[TS_WIN_EDIT], FALSE);
 	if (k == ERR)
 	{
+#if defined(SIGWINCH)
+		if (winch_flag)		/* Interrupted mid-scan by the */
+		{			/* resize: report it once */
+			winch_flag = 0;
+			return (TS_KEY_RESIZE);
+		}
+#endif
 		return (-1);
 	}
 	return (the_key (k));
